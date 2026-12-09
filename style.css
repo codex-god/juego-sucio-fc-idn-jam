@@ -1,0 +1,18 @@
+@font-face { font-family: "KFuture"; src: url("assets/fonts/kenney_future.ttf"); }
+@font-face { font-family: "KNarrow"; src: url("assets/fonts/kenney_future_narrow.ttf"); }
+
+html, body {
+  margin: 0; height: 100%; background: #14301f; overflow: hidden;
+  font-family: "KNarrow", system-ui, sans-serif; color: #fff;
+  user-select: none; -webkit-user-select: none;
+}
+#stage {
+  position: absolute; left: 50%; top: 50%;
+  width: 960px; height: 540px; transform-origin: 50% 50%;
+  translate: -50% -50%;
+}
+#game {
+  display: block; width: 100%; height: 100%;
+  image-rendering: pixelated; background: #2ecc71;
+}
+#ui { position: absolute; inset: 0; pointer-events: none; }
