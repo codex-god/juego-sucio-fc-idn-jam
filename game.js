@@ -255,7 +255,9 @@ const takePress = (...ks) => { let hit = false; for (const k of ks) if (pressed[
 // ---------- match rules ----------
 const SEC_PER_MIN = 1.5;      // 90' last about 2 minutes 15 seconds
 const STOPPAGE = 3;           // minutes of added time
-const SHOOT_SAVE_CHANCE = 0.3;
+const SHOOT_SAVE_CHANCE = 0.12;
+const CLEAN_HOLD = 0.3;       // a well-timed clean tackle still loses to a strong striker this often
+const COUNTER_CLEAN = 0.18, COUNTER_FOUL = 0.36; // a dirty steal catches the rivals off balance
 const VISION_RANGE = 250;
 const VISION_HALF = 0.55;     // radians either side of where the referee looks
 const PERIPHERAL = 0.4;       // extra band where he only gets suspicious
@@ -301,7 +303,7 @@ function spawnStriker() {
   const s = {
     x: 668, y: rand(70, 290), angle: Math.PI, phase: rand(0, 6),
     body: "striker_body_" + n, arm: n % 2 ? "striker_arm_1" : "striker_arm_2",
-    speed: (m >= 45 ? 55 : 44) + rand(-3, 5) + (m >= 80 ? 6 : 0),
+    speed: (m >= 45 ? 58 : 48) + rand(-3, 5) + (m >= 75 ? 6 : 0),
     weave: rand(0, 6.28), shootX: rand(128, 150), state: "carry", timer: 0, vx: 0, vy: 0,
     dodge: 0, dodgeCd: 0, dodgeSide: 1,
   };
@@ -571,14 +573,15 @@ function cleanTackle() {
   const p = G.player;
   if (p.cooldown > 0 || p.stumble > 0) return;
   p.cooldown = 0.45;
-  const s = nearestCarrier(25);
+  const s = nearestCarrier(22);
   let ok = false;
   if (s && G.ball.owner === s) {
     const toBall = Math.atan2(G.ball.y - p.y, G.ball.x - p.x);
-    const facing = Math.abs(angDiff(p.angle, toBall)) < 1.0;
-    // must be in front of the striker: he is running at you
-    const inFront = (p.x - s.x) * Math.cos(s.angle) + (p.y - s.y) * Math.sin(s.angle) > 0;
-    ok = facing && inFront && s.dodge <= 0;
+    const facing = Math.abs(angDiff(p.angle, toBall)) < 0.7;
+    // must be squarely in front of the striker: he is running straight at you
+    const d = dist(p, s) || 1;
+    const inFront = ((p.x - s.x) * Math.cos(s.angle) + (p.y - s.y) * Math.sin(s.angle)) / d > 0.5;
+    ok = facing && inFront && s.dodge <= 0 && Math.random() > CLEAN_HOLD;
   }
   if (ok) {
     G.cleanTackles++;
@@ -594,6 +597,9 @@ function cleanTackle() {
     pop(p.x, p.y - 22, t("whiff"), "#fbb");
     sfx("whiff", 0.7);
     radio("whiff");
+    // a missed tackle leaves the striker free to shoot
+    const free = nearestCarrier(28);
+    if (free && G.ball.owner === free) shoot(free);
   }
 }
 
@@ -608,7 +614,7 @@ function winBall(clean) {
 }
 
 function resolveCounter() {
-  const chance = G.counterClean ? 0.32 : 0.22;
+  const chance = G.counterClean ? COUNTER_CLEAN : COUNTER_FOUL;
   if (Math.random() < chance) {
     G.us++;
     popScreen(W / 2, 90, t("goal"), "#ffe066", 3);
@@ -763,11 +769,11 @@ function update(dt) {
   const m = minute();
   updatePlayer(dt);
   G.spawnTimer -= dt;
-  const want = m >= 80 ? 2 : 1;
+  const want = m >= 60 ? 2 : 1;
   const active = G.strikers.filter(s => s.state === "carry").length;
   if (active < want && G.spawnTimer <= 0 && !G.ball.shot && !G.ball.counter) {
     spawnStriker();
-    G.spawnTimer = m >= 45 ? 0.9 : 1.3;
+    G.spawnTimer = m >= 45 ? 0.7 : 1.0;
   }
   for (const s of G.strikers) updateStriker(s, dt);
   G.strikers = G.strikers.filter(s => s.x < 700);
