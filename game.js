@@ -9,7 +9,7 @@ ctx.imageSmoothingEnabled = false;
 
 // ---------- layout ----------
 const PITCH = {
-  top: 10, bottom: 350, goalX: 24, halfX: 620,
+  top: 10, bottom: 350, goalX: 24, halfX: 620, defendX: 460,
   boxX: 120, boxTop: 80, boxBottom: 280,
   smallX: 52, smallTop: 135, smallBottom: 225,
   goalTop: 152, goalBottom: 208, spot: { x: 88, y: 180 },
@@ -102,6 +102,7 @@ const STR = {
     clean: "¡Entrada limpia!", whiff: "¡Al aire!", shot: "¡Remate!", save: "¡Atajada!",
     goal: "¡GOL!", goalThem: "Gol del rival", miss1: "Atajó el arquero rival", miss2: "¡Afuera por poco!", miss3: "¡En el palo!",
     didHeSee: "¿¡LO VIO!?", peek: "¡Mirada rápida!", didntSee: "¡No vio nada!",
+    leash: "¡El DT: vuelve atrás!",
     nothing: "...", soundOn: "SONIDO: SÍ", soundOff: "SONIDO: NO",
   },
   en: {
@@ -122,6 +123,7 @@ const STR = {
     clean: "Clean tackle!", whiff: "Missed!", shot: "Shot!", save: "Saved!",
     goal: "GOAL!", goalThem: "Rival goal", miss1: "Their keeper saves", miss2: "Just wide!", miss3: "Off the post!",
     didHeSee: "DID HE SEE IT?!", peek: "Quick look!", didntSee: "He saw nothing!",
+    leash: "Coach: get back!",
     nothing: "...", soundOn: "SOUND: ON", soundOff: "SOUND: OFF",
   },
 };
@@ -702,7 +704,13 @@ function updatePlayer(dt) {
   // jockey: square up to a nearby ball carrier, like a real defender backing off
   const near = nearestCarrier(60);
   if (near && G.ball.owner === near && p.stumble <= 0) p.angle = turnToward(p.angle, Math.atan2(G.ball.y - p.y, G.ball.x - p.x), 14 * dt);
-  p.x = clamp(p.x, PITCH.goalX + 12, PITCH.halfX - 10);
+  // the last defender holds his zone: duels happen in front of goal, where the referee's view matters
+  if (p.x > PITCH.defendX) {
+    p.x = PITCH.defendX;
+    p.leashT = (p.leashT || 0) - dt;
+    if (p.leashT <= 0) { p.leashT = 3; pop(p.x, p.y - 26, t("leash"), "#fff"); }
+  }
+  p.x = Math.max(p.x, PITCH.goalX + 12);
   p.y = clamp(p.y, PITCH.top + 12, PITCH.bottom - 12);
   if (takePress(" ")) dirtyPlay();
   if (takePress("shift")) cleanTackle();
