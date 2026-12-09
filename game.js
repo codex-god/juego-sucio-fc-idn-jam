@@ -82,6 +82,50 @@ function buildPitch() {
 }
 
 
+// ---------- text (Spanish first, English toggle) ----------
+const STR = {
+  es: {
+    tagline: "¡Que no te vea el árbitro!",
+    pitchLine: "Eres el último defensa del barrio y los delanteros rivales vienen de a uno. Bótalos cuando el árbitro mire para otro lado... o juega limpio, si te atreves.",
+    ctrlMove: "moverse", ctrlFoul: "jugada sucia (tirón, zancadilla)", ctrlClean: "entrada limpia (solo de frente)",
+    keySpace: "ESPACIO", play: "JUGAR", lang: "ENGLISH",
+    tutFoul: "falta (si no te ve el árbitro)", tutClean: "entrada limpia (de frente)", tutCards: "y te vas a las duchas",
+    suspicion: "Sospecha", rivals: "RIVAL",
+    rankLabel: "Tu título", again: "REVANCHA", againHint: "o presiona Enter",
+    win: "¡GANASTE!", lose: "PERDISTE", draw: "EMPATE", red: "¡EXPULSADO!",
+    statFouls: "Faltas cometidas", statSeen: "Faltas que vio el árbitro", statUnseen: "Faltas que no vio", statClean: "Entradas limpias",
+    rankClean: "Jugador limpio", rankPillo: "Pillo", rankChoro: "Choro del barrio", rankMaster: "Maestro del juego sucio", rankRed: "Patudo sin suerte",
+    foul_shirt: "¡Tirón de camiseta!", foul_trip: "¡Zancadilla!", foul_elbow: "¡Codazo!",
+    d1: "mirando las nubes", d2: "atándose el zapato", d3: "saludando a su mamá",
+    d4: "discutiendo con el DT", d5: "mirando el celular", d6: "buscando su silbato",
+    stare: "¡Te estoy mirando!", yellow: "¡Tarjeta amarilla!", redCard: "¡ROJA! Expulsado",
+    clean: "¡Entrada limpia!", whiff: "¡Al aire!", shot: "¡Remate!", save: "¡Atajada!",
+    goal: "¡GOL!", goalThem: "Gol del rival", miss1: "Atajó el arquero rival", miss2: "¡Afuera por poco!", miss3: "¡En el palo!",
+    nothing: "...",
+  },
+  en: {
+    tagline: "Don't let the referee see you!",
+    pitchLine: "You are the last defender on the block and rival strikers come at you one by one. Knock them down while the referee looks away... or play clean, if you dare.",
+    ctrlMove: "move", ctrlFoul: "dirty play (shirt pull, trip)", ctrlClean: "clean tackle (only face on)",
+    keySpace: "SPACE", play: "PLAY", lang: "ESPAÑOL",
+    tutFoul: "foul (if the referee isn't looking)", tutClean: "clean tackle (face on)", tutCards: "and you're off",
+    suspicion: "Suspicion", rivals: "RIVALS",
+    rankLabel: "Your title", again: "REMATCH", againHint: "or press Enter",
+    win: "YOU WIN!", lose: "YOU LOSE", draw: "DRAW", red: "SENT OFF!",
+    statFouls: "Fouls committed", statSeen: "Fouls the referee saw", statUnseen: "Fouls he missed", statClean: "Clean tackles",
+    rankClean: "Clean player", rankPillo: "Sneaky", rankChoro: "Street hustler", rankMaster: "Master of foul play", rankRed: "Cheeky and unlucky",
+    foul_shirt: "Shirt pull!", foul_trip: "Trip!", foul_elbow: "Elbow!",
+    d1: "watching the clouds", d2: "tying his shoe", d3: "waving to his mum",
+    d4: "arguing with the coach", d5: "checking his phone", d6: "looking for his whistle",
+    stare: "I'm watching you!", yellow: "Yellow card!", redCard: "RED! Sent off",
+    clean: "Clean tackle!", whiff: "Missed!", shot: "Shot!", save: "Saved!",
+    goal: "GOAL!", goalThem: "Rival goal", miss1: "Their keeper saves", miss2: "Just wide!", miss3: "Off the post!",
+    nothing: "...",
+  },
+};
+let LANG = "es";
+const t = k => (STR[LANG][k] !== undefined ? STR[LANG][k] : k);
+
 // ---------- helpers ----------
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = arr => arr[(Math.random() * arr.length) | 0];
@@ -112,9 +156,9 @@ const PERIPHERAL = 0.4;       // extra band where he only gets suspicious
 
 let G = null;
 
-function newMatch() {
+function newMatch(mode = "play") {
   G = {
-    mode: "play", clock: 0, us: 0, them: 0,
+    mode, tutorial: 0, clock: 0, us: 0, them: 0,
     fouls: 0, foulsSeen: 0, cleanTackles: 0,
     player: { x: 150, y: 180, angle: 0, vx: 0, vy: 0, phase: 0, stumble: 0, cooldown: 0 },
     keeper: { x: PITCH.goalX + 8, y: 180, angle: 0, phase: 0 },
@@ -195,14 +239,11 @@ function shoot(s) {
   b.vx = dx / d * 270; b.vy = dy / d * 270;
   b.shot = { saved: Math.random() < SHOOT_SAVE_CHANCE, targetY: ty };
   s.state = "leave";
-  pop(s.x, s.y - 20, "¡Remate!", "#fff");
+  pop(s.x, s.y - 20, t("shot"), "#fff");
 }
 
 // ---------- referee ----------
-const DISTRACTIONS = [
-  "mirando las nubes", "atándose el zapato", "saludando a su mamá",
-  "discutiendo con el DT", "mirando el celular", "buscando su silbato",
-];
+const DISTRACTIONS = ["d1", "d2", "d3", "d4", "d5", "d6"];
 
 function refSees(pt) {
   const r = G.ref;
@@ -230,7 +271,7 @@ function updateRef(dt) {
       r.state = "away";
       r.timer = rand(1.7, 3.0) * (m >= 60 ? 0.8 : 1);
       r.awayAngle = toBall + Math.PI + rand(-0.9, 0.9);
-      r.label = pick(DISTRACTIONS);
+      r.label = t(pick(DISTRACTIONS));
     }
   } else if (r.state === "away") {
     r.angle = turnToward(r.angle, r.awayAngle, 5 * dt);
@@ -255,11 +296,7 @@ function showCard(type) {
 }
 
 // ---------- defender actions ----------
-const FOULS = [
-  { id: "shirt", label: "¡Tirón de camiseta!" },
-  { id: "trip", label: "¡Zancadilla!" },
-  { id: "elbow", label: "¡Codazo!" },
-];
+const FOULS = [{ id: "shirt" }, { id: "trip" }, { id: "elbow" }];
 
 function nearestCarrier(maxD) {
   let best = null, bd = maxD;
@@ -276,7 +313,7 @@ function dirtyPlay() {
   if (p.cooldown > 0 || p.stumble > 0) return;
   p.cooldown = 0.45;
   const s = nearestCarrier(30);
-  if (!s) { pop(p.x, p.y - 22, "...", "#ddd"); return; }
+  if (!s) { pop(p.x, p.y - 22, t("nothing"), "#ddd"); return; }
   const foul = pick(FOULS);
   G.fouls++;
   s.state = "down"; s.timer = 1.1; s.fallAngle = s.angle + (Math.random() < 0.5 ? 1.4 : -1.4);
@@ -293,18 +330,18 @@ function resolveFoul(s, foul) {
     const b = G.ball; b.owner = null; b.vx = b.vy = 0;
     if (G.yellows >= 2) {
       showCard("card_red");
-      pop(W / 2, 110, "¡ROJA! Expulsado", "#ff5050", 2.6);
+      pop(W / 2, 110, t("redCard"), "#ff5050", 2.6);
       G.endReason = "red";
     } else {
       showCard("card_yellow");
-      pop(W / 2, 110, "¡Tarjeta amarilla!", "#ffe066", 2.2);
+      pop(W / 2, 110, t("yellow"), "#ffe066", 2.2);
     }
     return;
   }
-  pop(s.x, s.y - 24, foul.label, "#ffe066");
+  pop(s.x, s.y - 24, t("foul_" + foul.id), "#ffe066");
   G.suspicion += seen === "corner" ? 45 : 14;
   if (G.suspicion >= 100) {
-    G.ref.state = "stare"; G.ref.timer = 3; G.ref.label = "¡Te estoy mirando!";
+    G.ref.state = "stare"; G.ref.timer = 3; G.ref.label = t("stare");
     G.suspicion = 100;
   }
   winBall(false);
@@ -326,12 +363,12 @@ function cleanTackle() {
   if (ok) {
     G.cleanTackles++;
     s.state = "stagger"; s.timer = 0.5; s.vx = Math.cos(s.angle) * -30; s.vy = Math.sin(s.angle) * -30;
-    pop(p.x, p.y - 24, "¡Entrada limpia!", "#9cf");
+    pop(p.x, p.y - 24, t("clean"), "#9cf");
     winBall(true);
   } else {
     p.stumble = 0.6;
     p.vx = Math.cos(p.angle) * 120; p.vy = Math.sin(p.angle) * 120;
-    pop(p.x, p.y - 22, "¡Al aire!", "#fbb");
+    pop(p.x, p.y - 22, t("whiff"), "#fbb");
   }
 }
 
@@ -348,9 +385,9 @@ function resolveCounter() {
   const chance = G.counterClean ? 0.45 : 0.3;
   if (Math.random() < chance) {
     G.us++;
-    pop(W / 2, 90, "¡GOL!", "#ffe066", 3);
+    pop(W / 2, 90, t("goal"), "#ffe066", 3);
   } else {
-    pop(W / 2, 90, pick(["Atajó el arquero rival", "¡Afuera por poco!", "¡En el palo!"]), "#fff", 1.4);
+    pop(W / 2, 90, t(pick(["miss1", "miss2", "miss3"])), "#fff", 1.4);
   }
   const b = G.ball;
   b.counter = false; b.vx = b.vy = 0; b.x = 700; b.y = 180;
@@ -378,14 +415,14 @@ function updateBall(dt) {
     if (b.shot.saved && b.x < k.x + 6 && Math.abs(b.y - k.y) < 22) {
       b.shot = null;
       b.vx = rand(120, 180); b.vy = (b.y < 180 ? -1 : 1) * rand(120, 180);
-      pop(k.x + 20, k.y - 20, "¡Atajada!", "#9f9");
+      pop(k.x + 20, k.y - 20, t("save"), "#9f9");
       return;
     }
     if (b.x <= PITCH.goalX - 4) {
       b.shot = null;
       G.them++;
       b.vx *= 0.1; b.vy *= 0.1;
-      pop(W / 2, 90, "Gol del rival", "#ff8080", 2);
+      pop(W / 2, 90, t("goalThem"), "#ff8080", 2);
       setTimeout(() => { if (G) { b.x = 700; b.y = 180; b.vx = b.vy = 0; } }, 900);
     }
     return;
@@ -444,10 +481,11 @@ function update(dt) {
   G.pops = G.pops.filter(p => p.t < p.life);
   if (G.freeze > 0) {
     G.freeze -= dt;
-    if (G.freeze <= 0) { G.ref.card = null; if (G.endReason === "red") G.mode = "end"; }
+    if (G.freeze <= 0) { G.ref.card = null; if (G.endReason === "red") endMatch(); }
     return;
   }
   G.clock += dt;
+  if (G.tutorial > 0) { G.tutorial -= dt; if (G.tutorial <= 0) $("tutorial").classList.add("hidden"); }
   const m = minute();
   updatePlayer(dt);
   G.spawnTimer -= dt;
@@ -466,7 +504,7 @@ function update(dt) {
   updateBall(dt);
   updateKeeper(dt);
   updateRef(dt);
-  if (m >= 90 + STOPPAGE) { G.mode = "end"; G.endReason = "time"; }
+  if (m >= 90 + STOPPAGE) { G.endReason = "time"; endMatch(); }
 }
 
 // ---------- drawing ----------
@@ -542,18 +580,6 @@ function drawPops() {
   ctx.globalAlpha = 1;
 }
 
-function drawHudText() {
-  const m = Math.min(Math.floor(minute()), 90 + STOPPAGE);
-  const clock = m > 90 ? "90+" + (m - 90) + "'" : m + "'";
-  ctx.font = "12px KFuture, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
-  ctx.fillStyle = "#fff";
-  ctx.fillText("JSFC " + G.us + " - " + G.them + " RIVAL   " + clock, W / 2, 16);
-  ctx.textAlign = "left";
-  ctx.fillText("Sospecha " + Math.round(G.suspicion) + "%", 34, 16);
-  for (let i = 0; i < G.yellows; i++) ctx.drawImage(IMG.card_yellow, 34 + i * 14, 32, 11, 12);
-  if (G.mode === "end") { ctx.textAlign = "center"; ctx.font = "20px KFuture, sans-serif"; ctx.fillText(G.endReason === "red" ? "EXPULSADO" : "FINAL", W / 2, 160); }
-}
-
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(pitchLayer, 0, 0);
@@ -574,8 +600,68 @@ function draw() {
   drawBall();
   drawRefLabel();
   drawPops();
-  drawHudText();
 }
+
+// ---------- screens & HUD ----------
+const $ = id => document.getElementById(id);
+
+function applyLang() {
+  document.documentElement.lang = LANG;
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+  $("lang").textContent = t("lang");
+}
+
+function startMatch() {
+  newMatch("play");
+  G.tutorial = 9;
+  $("title").classList.add("hidden");
+  $("end").classList.add("hidden");
+  $("hud").classList.remove("hidden");
+  $("tutorial").classList.remove("hidden");
+}
+
+function rankFor() {
+  const unseen = G.fouls - G.foulsSeen;
+  if (G.endReason === "red") return t("rankRed");
+  if (G.fouls === 0) return t("rankClean");
+  if (unseen >= 8 && G.us > G.them) return t("rankMaster");
+  if (unseen >= 4) return t("rankChoro");
+  return t("rankPillo");
+}
+
+function endMatch() {
+  G.mode = "end";
+  const res = G.endReason === "red" ? "red" : G.us > G.them ? "win" : G.us < G.them ? "lose" : "draw";
+  G.result = res;
+  $("tutorial").classList.add("hidden");
+  $("end-title").textContent = t(res);
+  $("end-score").textContent = "JSFC " + G.us + " - " + G.them + " " + t("rivals");
+  $("end-rank").textContent = rankFor();
+  const rows = [["statFouls", G.fouls], ["statUnseen", G.fouls - G.foulsSeen], ["statSeen", G.foulsSeen], ["statClean", G.cleanTackles]];
+  $("end-stats").innerHTML = rows.map(r => "<tr><td>" + t(r[0]) + "</td><td>" + r[1] + "</td></tr>").join("");
+  setTimeout(() => $("end").classList.remove("hidden"), 500);
+}
+
+function updateHud() {
+  if (!G || G.mode === "title") return;
+  const m = Math.min(Math.floor(minute()), 90 + STOPPAGE);
+  $("clock").textContent = m > 90 ? "90+" + (m - 90) + "'" : m + "'";
+  $("score").textContent = G.us + " - " + G.them;
+  $("sus").style.width = Math.min(100, G.suspicion) + "%";
+  $("sus").parentElement.parentElement.classList.toggle("hot", G.suspicion >= 70);
+  const cards = G.yellows >= 2 ? ["card_red"] : Array(G.yellows).fill("card_yellow");
+  const html = cards.map(c => '<img src="assets/img/' + c + '.png" alt="">').join("");
+  if ($("cards").dataset.html !== html) { $("cards").innerHTML = html; $("cards").dataset.html = html; }
+}
+
+$("play").addEventListener("click", startMatch);
+$("again").addEventListener("click", startMatch);
+$("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; applyLang(); });
+window.addEventListener("keydown", e => {
+  if (!G) return;
+  if (G.mode === "title" && e.key === "Enter") startMatch();
+  else if (G.mode === "end" && (e.key === "Enter" || e.key.toLowerCase() === "r") && !$("end").classList.contains("hidden")) startMatch();
+});
 
 // ---------- main loop ----------
 let last = 0;
@@ -584,12 +670,14 @@ function frame(t) {
   last = t;
   update(dt);
   draw();
+  updateHud();
   requestAnimationFrame(frame);
 }
 
 Promise.all([loadImages(), document.fonts.load("12px KFuture"), document.fonts.load("12px KNarrow")]).then(() => {
   fit();
   buildPitch();
-  newMatch();
+  applyLang();
+  newMatch("title");
   requestAnimationFrame(frame);
 }).catch(err => console.error(err));
