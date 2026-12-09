@@ -101,6 +101,7 @@ const STR = {
     stare: "¡Te estoy mirando!", yellow: "¡Tarjeta amarilla!", redCard: "¡ROJA! Expulsado",
     clean: "¡Entrada limpia!", whiff: "¡Al aire!", shot: "¡Remate!", save: "¡Atajada!",
     goal: "¡GOL!", goalThem: "Gol del rival", miss1: "Atajó el arquero rival", miss2: "¡Afuera por poco!", miss3: "¡En el palo!",
+    didHeSee: "¿¡LO VIO!?", didntSee: "¡No vio nada!",
     nothing: "...", soundOn: "SONIDO: SÍ", soundOff: "SONIDO: NO",
   },
   en: {
@@ -120,6 +121,7 @@ const STR = {
     stare: "I'm watching you!", yellow: "Yellow card!", redCard: "RED! Sent off",
     clean: "Clean tackle!", whiff: "Missed!", shot: "Shot!", save: "Saved!",
     goal: "GOAL!", goalThem: "Rival goal", miss1: "Their keeper saves", miss2: "Just wide!", miss3: "Off the post!",
+    didHeSee: "DID HE SEE IT?!", didntSee: "He saw nothing!",
     nothing: "...", soundOn: "SOUND: ON", soundOff: "SOUND: OFF",
   },
 };
@@ -208,6 +210,8 @@ function newMatch(mode = "play") {
     counterTimer: 0, counterClean: false,
     ref: { x: 380, y: 110, angle: Math.PI, phase: 0, state: "watch", timer: 2.6, label: "", moving: false, card: null },
     yellows: 0, suspicion: 0, freeze: 0, endReason: "",
+    pending: null, slow: 0, hitstop: 0, shake: 0, cam: { x: W / 2, y: H / 2, z: 1, tx: W / 2, ty: H / 2, tz: 1 },
+    parts: [],
     pops: [],
   };
 }
@@ -341,11 +345,15 @@ function updateRef(dt) {
 
 function showCard(type) {
   const r = G.ref, p = G.player;
-  r.x = p.x + 24; r.y = p.y - 6;
+  const side = p.y > 180 ? -1 : 1;
+  const dx = p.x > 480 ? -30 : 30;
+  r.x = p.x + dx; r.y = clamp(p.y + side * 26, 24, 336);
   r.angle = Math.atan2(p.y - r.y, p.x - r.x);
-  r.card = type;
+  r.card = type; r.cardT = 0;
   r.state = "watch"; r.timer = 2.5; r.label = "";
-  G.freeze = 1.4;
+  G.freeze = 1.6;
+  G.shake = 0.3;
+  focusCam((r.x + p.x) / 2, (r.y + p.y) / 2, 1.7);
 }
 
 // ---------- defender actions ----------
@@ -372,7 +380,79 @@ function dirtyPlay() {
   if (foul.id === "shirt") { sfx(pick(["cloth1", "cloth2"]), 1); sfx("thud2", 0.5, 1, 0.12); }
   else sfx(foul.id === "elbow" ? "thud" : "thud2", 1);
   s.state = "down"; s.timer = 1.1; s.fallAngle = s.angle + (Math.random() < 0.5 ? 1.4 : -1.4);
+  const at = { x: (s.x + G.player.x) / 2, y: (s.y + G.player.y) / 2 };
+  dust(at.x, at.y, 6);
+  G.shake = Math.max(G.shake, 0.18);
+  // if the referee is about to turn back, let the moment hang in slow motion
+  const r = G.ref;
+  const off = Math.abs(angDiff(r.angle, Math.atan2(at.y - r.y, at.x - r.x)));
+  const close = r.state === "warn" || (r.state === "watch" && off > VISION_HALF && off < VISION_HALF + 1.4 && dist(r, at) < VISION_RANGE);
+  if (close && refSees(at) !== "seen") {
+    G.pending = { s, foul, at, t: 0.7 };
+    G.slow = 0.7;
+    focusCam(at.x, at.y, 1.35);
+    pop(at.x, at.y - 34, t("didHeSee"), "#fff", 1.8, false, "suspense");
+    sfx("question", 0.8, 0.9);
+    return;
+  }
+  G.hitstop = 0.07;
   resolveFoul(s, foul);
+}
+
+function finishPending() {
+  const { s, foul } = G.pending;
+  G.pending = null;
+  G.pops = G.pops.filter(p => p.tag !== "suspense");
+  const before = G.foulsSeen;
+  resolveFoul(s, foul);
+  if (G.foulsSeen === before) {
+    pop(G.player.x, G.player.y - 40, t("didntSee"), "#9f9", 1.5);
+    sfx("relief", 0.7);
+  }
+  if (!G.freeze) focusCam(W / 2, H / 2, 1);
+}
+
+// ---------- juice: camera, dust, stars ----------
+function focusCam(x, y, z) { G.cam.tx = x; G.cam.ty = y; G.cam.tz = z; }
+
+let tintedDust = null, tintedStar = null;
+function tint(img, color) {
+  const c = document.createElement("canvas");
+  c.width = img.width; c.height = img.height;
+  const g = c.getContext("2d");
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = "source-in";
+  g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+function dust(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, Math.PI * 2), sp = rand(15, 45);
+    G.parts.push({ kind: "dust", x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: rand(0.4, 0.7), size: rand(10, 18), rot: rand(0, 6) });
+  }
+}
+function stars(x, y) {
+  for (let i = 0; i < 3; i++) G.parts.push({ kind: "star", x, y, ox: x, oy: y, ang: i * 2.09, t: 0, life: 1.1, size: 9, rot: 0 });
+}
+function updateParts(dt) {
+  for (const p of G.parts) {
+    p.t += dt;
+    if (p.kind === "dust") { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.9; p.vy *= 0.9; p.rot += dt; }
+    else { p.ang += dt * 5; p.x = p.ox + Math.cos(p.ang) * 10; p.y = p.oy - 4 + Math.sin(p.ang) * 4; p.rot += dt * 4; }
+  }
+  G.parts = G.parts.filter(p => p.t < p.life);
+}
+function drawParts() {
+  for (const p of G.parts) {
+    const k = p.t / p.life;
+    ctx.globalAlpha = p.kind === "dust" ? 0.55 * (1 - k) : (k > 0.7 ? (1 - k) / 0.3 : 1);
+    const img = p.kind === "dust" ? tintedDust : tintedStar;
+    const sz = p.size * (p.kind === "dust" ? 0.7 + k * 0.6 : 1);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 }
 
 function resolveFoul(s, foul) {
@@ -386,16 +466,17 @@ function resolveFoul(s, foul) {
     if (G.yellows >= 2) {
       showCard("card_red");
       whistle(3); sfx("red", 0.8, 1, 0.3); sfx("vo_game_over", 0.9, 1, 0.9);
-      pop(W / 2, 110, t("redCard"), "#ff5050", 2.6);
+      popScreen(W / 2, 110, t("redCard"), "#ff5050", 2.6);
       G.endReason = "red";
     } else {
       showCard("card_yellow");
       whistle(2); sfx("card", 0.8, 1, 0.3);
-      pop(W / 2, 110, t("yellow"), "#ffe066", 2.2);
+      popScreen(W / 2, 110, t("yellow"), "#ffe066", 2.2);
     }
     return;
   }
   pop(s.x, s.y - 24, t("foul_" + foul.id), "#ffe066");
+  stars(s.x, s.y);
   G.suspicion += seen === "corner" ? 45 : 14;
   if (G.suspicion >= 100) {
     G.ref.state = "stare"; G.ref.timer = 3;
@@ -423,6 +504,7 @@ function cleanTackle() {
     s.state = "stagger"; s.timer = 0.5; s.vx = Math.cos(s.angle) * -30; s.vy = Math.sin(s.angle) * -30;
     pop(p.x, p.y - 24, t("clean"), "#9cf");
     sfx("tackle", 1); sfx("vo_correct", 0.45, 1, 0.15);
+    dust(s.x, s.y, 4); G.hitstop = 0.06;
     winBall(true);
   } else {
     p.stumble = 0.6;
@@ -446,10 +528,11 @@ function resolveCounter() {
   const chance = G.counterClean ? 0.45 : 0.3;
   if (Math.random() < chance) {
     G.us++;
-    pop(W / 2, 90, t("goal"), "#ffe066", 3);
+    popScreen(W / 2, 90, t("goal"), "#ffe066", 3);
     sfx("goal", 0.75);
+    G.shake = 0.35;
   } else {
-    pop(W / 2, 90, t(pick(["miss1", "miss2", "miss3"])), "#fff", 1.4);
+    popScreen(W / 2, 90, t(pick(["miss1", "miss2", "miss3"])), "#fff", 1.4);
     sfx("post", 0.6);
   }
   const b = G.ball;
@@ -486,8 +569,9 @@ function updateBall(dt) {
       b.shot = null;
       G.them++;
       b.vx *= 0.1; b.vy *= 0.1;
-      pop(W / 2, 90, t("goalThem"), "#ff8080", 2);
+      popScreen(W / 2, 90, t("goalThem"), "#ff8080", 2);
       sfx("goal_against", 0.7); whistle(1);
+      G.shake = 0.3;
       setTimeout(() => { if (G) { b.x = 700; b.y = 180; b.vx = b.vy = 0; } }, 900);
     }
     return;
@@ -537,18 +621,44 @@ function updatePlayer(dt) {
 }
 
 // ---------- pop text ----------
-function pop(x, y, text, color, size = 1) {
-  G.pops.push({ x, y, text, color, size, t: 0, life: size > 1.5 ? 1.6 : 1.1 });
+function pop(x, y, text, color, size = 1, screen = false, tag = "") {
+  // nudge upwards so stacked messages stay readable
+  for (let tries = 0; tries < 6; tries++) {
+    const clash = G.pops.find(o => o.screen === screen && o.t < o.life * 0.8 && Math.abs(o.y - y) < 9 * Math.max(o.size, size) && Math.abs(o.x - x) < 140);
+    if (!clash) break;
+    y -= 10 * Math.max(clash.size, size);
+  }
+  G.pops.push({ x, y, text, color, size, screen, tag, t: 0, life: size > 1.5 ? 1.6 : 1.1 });
 }
+const popScreen = (x, y, text, color, size) => pop(x, y, text, color, size, true);
 
 // ---------- update ----------
+function updateCam(dt) {
+  const c = G.cam, k = 1 - Math.pow(0.0005, dt);
+  c.x += (c.tx - c.x) * k; c.y += (c.ty - c.y) * k; c.z += (c.tz - c.z) * k;
+  G.shake = Math.max(0, G.shake - dt);
+}
+
 function update(dt) {
-  if (!G || G.mode !== "play") return;
+  if (!G) return;
+  updateCam(dt);
+  if (G.mode !== "play") return;
   for (const p of G.pops) p.t += dt;
   G.pops = G.pops.filter(p => p.t < p.life);
+  updateParts(dt);
   if (G.freeze > 0) {
     G.freeze -= dt;
-    if (G.freeze <= 0) { G.ref.card = null; if (G.endReason === "red") endMatch(); }
+    G.ref.cardT = (G.ref.cardT || 0) + dt;
+    if (G.freeze <= 0) { G.ref.card = null; focusCam(W / 2, H / 2, 1); if (G.endReason === "red") endMatch(); }
+    return;
+  }
+  if (G.hitstop > 0) { G.hitstop -= dt; return; }
+  if (G.pending) {
+    G.slow -= dt;
+    dt *= 0.18;
+    G.pending.t -= dt / 0.18;
+    updateRef(dt);
+    if (G.pending.t <= 0) finishPending();
     return;
   }
   G.clock += dt;
@@ -625,6 +735,17 @@ function drawRefLabel() {
   ctx.fillText(text, r.x, r.y - 20);
 }
 
+function drawCardPunch(r) {
+  // the card itself punches in above the referee's hand
+  const k = Math.min(1, (r.cardT || 0) / 0.18);
+  const sc = 3.2 - 1.6 * k;
+  ctx.save();
+  ctx.translate(r.x, r.y - 26);
+  ctx.rotate(Math.sin((r.cardT || 0) * 3) * 0.08);
+  ctx.drawImage(IMG[r.card], -5.5 * sc, -6 * sc, 11 * sc, 12 * sc);
+  ctx.restore();
+}
+
 function drawBall() {
   const b = G.ball;
   ctx.save();
@@ -633,26 +754,36 @@ function drawBall() {
   ctx.restore();
 }
 
-function drawPops() {
+function drawPops(toScreen) {
+  // pop text is placed in world space but drawn at screen scale so zooms never blow it up
+  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   for (const p of G.pops) {
+    const [sx, sy] = p.screen ? [p.x, p.y] : toScreen(p.x, p.y);
     const k = p.t / p.life;
     const s = p.size * (k < 0.15 ? 0.6 + k / 0.15 * 0.4 : 1);
     ctx.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : 1;
     ctx.font = Math.round(11 * s) + "px KFuture, sans-serif";
     ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.65)";
-    const y = p.y - k * 12;
-    ctx.strokeText(p.text, p.x, y);
-    ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, y);
+    const y = clamp(sy, p.screen ? 40 : 60, H - 20) - k * 12;
+    const half = ctx.measureText(p.text).width / 2 + 6;
+    const x = clamp(sx, half, W - half);
+    ctx.strokeText(p.text, x, y);
+    ctx.fillStyle = p.color; ctx.fillText(p.text, x, y);
   }
   ctx.globalAlpha = 1;
 }
 
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(pitchLayer, 0, 0);
-  if (!G) return;
-  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  if (!G) { ctx.drawImage(pitchLayer, 0, 0); return; }
+  const c = G.cam, z = c.z;
+  const fx = clamp(c.x, W / (2 * z), W - W / (2 * z)), fy = clamp(c.y, H / (2 * z), H - H / (2 * z));
+  const sh = G.shake > 0 ? G.shake * 14 : 0;
+  const ox = (W / 2 - fx * z) * SCALE + rand(-sh, sh), oy = (H / 2 - fy * z) * SCALE + rand(-sh, sh);
+  ctx.fillStyle = "#2ecc71"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(SCALE * z, 0, 0, SCALE * z, ox, oy);
+  ctx.drawImage(pitchLayer, 0, 0, W, H);
   drawVision();
   const k = G.keeper;
   drawChar("keeper_body", "keeper_arm", k.x, k.y, k.angle, k.phase, true);
@@ -666,8 +797,10 @@ function draw() {
   const r = G.ref;
   drawChar("ref_body", "ref_arm", r.x, r.y, r.angle, r.phase, r.moving, { armUp: r.card });
   drawBall();
+  drawParts();
+  if (r.card) drawCardPunch(r);
   drawRefLabel();
-  drawPops();
+  drawPops((x, y) => [(x - fx) * z + W / 2 + (ox - (W / 2 - fx * z) * SCALE) / SCALE, (y - fy) * z + H / 2]);
 }
 
 // ---------- screens & HUD ----------
@@ -767,6 +900,8 @@ function frame(t) {
 Promise.all([loadImages(), document.fonts.load("12px KFuture"), document.fonts.load("12px KNarrow")]).then(() => {
   fit();
   buildPitch();
+  tintedDust = tint(IMG.dust, "#8a6a3a");
+  tintedStar = tint(IMG.star, "#ffe066");
   applyLang();
   newMatch("title");
   requestAnimationFrame(frame);
