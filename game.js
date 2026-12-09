@@ -87,7 +87,7 @@ const STR = {
   es: {
     tagline: "¡Que no te vea el árbitro!",
     pitchLine: "Eres el último defensa del barrio y los delanteros rivales vienen de a uno. Bótalos cuando el árbitro mire para otro lado... o juega limpio, si te atreves.",
-    ctrlMove: "moverse", ctrlFoul: "jugada sucia (tirón, zancadilla)", ctrlClean: "entrada limpia (de frente, arriesgada)",
+    ctrlMove: "moverse", ctrlFoul: "jugada sucia (tirón, zancadilla)", ctrlClean: "entrada limpia (arriesgada)",
     keySpace: "ESPACIO", play: "JUGAR", tFoul: "FALTA", tClean: "LIMPIA", lang: "ENGLISH",
     tutFoul: "falta (si no te ve el árbitro)", tutClean: "entrada limpia (de frente; si fallas, te rematan)", tutCards: "y te vas a las duchas",
     suspicion: "Sospecha", rivals: "RIVAL",
@@ -108,7 +108,7 @@ const STR = {
   en: {
     tagline: "Don't let the referee see you!",
     pitchLine: "You are the last defender on the block and rival strikers come at you one by one. Knock them down while the referee looks away... or play clean, if you dare.",
-    ctrlMove: "move", ctrlFoul: "dirty play (shirt pull, trip)", ctrlClean: "clean tackle (face on, risky)",
+    ctrlMove: "move", ctrlFoul: "dirty play (shirt pull, trip)", ctrlClean: "clean tackle (risky)",
     keySpace: "SPACE", play: "PLAY", tFoul: "FOUL", tClean: "CLEAN", lang: "ESPAÑOL",
     tutFoul: "foul (if the referee isn't looking)", tutClean: "clean tackle (face on; miss and they shoot)", tutCards: "and you're off",
     suspicion: "Suspicion", rivals: "RIVALS",
