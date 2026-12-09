@@ -464,6 +464,8 @@ function showCard(type) {
   r.angle = Math.atan2(p.y - r.y, p.x - r.x);
   r.card = type; r.cardT = 0;
   r.state = "watch"; r.timer = 2.5; r.label = "";
+  // the card headline gets the screen to itself: drop floating calls that would print under it
+  G.pops = G.pops.filter(o => o.screen);
   G.freeze = 1.6;
   G.shake = 0.3;
   focusCam((r.x + p.x) / 2, (r.y + p.y) / 2, 1.7);
