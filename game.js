@@ -106,6 +106,9 @@ const takePress = (...ks) => { let hit = false; for (const k of ks) if (pressed[
 const SEC_PER_MIN = 1.5;      // 90' last about 2 minutes 15 seconds
 const STOPPAGE = 3;           // minutes of added time
 const SHOOT_SAVE_CHANCE = 0.3;
+const VISION_RANGE = 250;
+const VISION_HALF = 0.55;     // radians either side of where the referee looks
+const PERIPHERAL = 0.4;       // extra band where he only gets suspicious
 
 let G = null;
 
@@ -118,6 +121,8 @@ function newMatch() {
     strikers: [], spawnTimer: 1.2,
     ball: { x: 660, y: 180, vx: 0, vy: 0, owner: null, spin: 0, shot: null, counter: false },
     counterTimer: 0, counterClean: false,
+    ref: { x: 380, y: 110, angle: Math.PI, phase: 0, state: "watch", timer: 2.6, label: "", moving: false, card: null },
+    yellows: 0, suspicion: 0, freeze: 0, endReason: "",
     pops: [],
   };
 }
@@ -193,6 +198,62 @@ function shoot(s) {
   pop(s.x, s.y - 20, "¡Remate!", "#fff");
 }
 
+// ---------- referee ----------
+const DISTRACTIONS = [
+  "mirando las nubes", "atándose el zapato", "saludando a su mamá",
+  "discutiendo con el DT", "mirando el celular", "buscando su silbato",
+];
+
+function refSees(pt) {
+  const r = G.ref;
+  const d = dist(r, pt);
+  const off = Math.abs(angDiff(r.angle, Math.atan2(pt.y - r.y, pt.x - r.x)));
+  if (d < 26) return "seen";                       // right next to him
+  if (d > VISION_RANGE) return "far";
+  if (off < VISION_HALF) return "seen";
+  if (off < VISION_HALF + PERIPHERAL) return "corner";
+  return "far";
+}
+
+function updateRef(dt) {
+  const r = G.ref, b = G.ball, m = minute();
+  // follow the play from a few metres away
+  const tx = clamp(b.x + 95, 170, 590), ty = clamp(b.y + (b.y < 180 ? 80 : -80), 30, 330);
+  const dx = tx - r.x, dy = ty - r.y, d = Math.hypot(dx, dy);
+  r.moving = d > 6;
+  if (r.moving) { r.x += dx / d * 58 * dt; r.y += dy / d * 58 * dt; r.phase += dt * 9; }
+  r.timer -= dt;
+  const toBall = Math.atan2(b.y - r.y, b.x - r.x);
+  if (r.state === "watch") {
+    r.angle = turnToward(r.angle, toBall, 6.5 * dt);
+    if (r.timer <= 0) {
+      r.state = "away";
+      r.timer = rand(1.7, 3.0) * (m >= 60 ? 0.8 : 1);
+      r.awayAngle = toBall + Math.PI + rand(-0.9, 0.9);
+      r.label = pick(DISTRACTIONS);
+    }
+  } else if (r.state === "away") {
+    r.angle = turnToward(r.angle, r.awayAngle, 5 * dt);
+    if (r.timer <= 0) { r.state = "warn"; r.timer = m >= 60 ? 0.35 : 0.5; }
+  } else if (r.state === "warn") {
+    r.angle = r.awayAngle + Math.sin(r.timer * 40) * 0.08;
+    if (r.timer <= 0) { r.state = "watch"; r.timer = rand(2.0, 3.4); r.label = ""; }
+  } else if (r.state === "stare") {
+    r.angle = turnToward(r.angle, Math.atan2(G.player.y - r.y, G.player.x - r.x), 8 * dt);
+    if (r.timer <= 0) { r.state = "watch"; r.timer = rand(1.5, 2.5); r.label = ""; G.suspicion = 35; }
+  }
+  G.suspicion = Math.max(0, G.suspicion - 4 * dt);
+}
+
+function showCard(type) {
+  const r = G.ref, p = G.player;
+  r.x = p.x + 24; r.y = p.y - 6;
+  r.angle = Math.atan2(p.y - r.y, p.x - r.x);
+  r.card = type;
+  r.state = "watch"; r.timer = 2.5; r.label = "";
+  G.freeze = 1.4;
+}
+
 // ---------- defender actions ----------
 const FOULS = [
   { id: "shirt", label: "¡Tirón de camiseta!" },
@@ -223,7 +284,29 @@ function dirtyPlay() {
 }
 
 function resolveFoul(s, foul) {
+  const at = { x: (s.x + G.player.x) / 2, y: (s.y + G.player.y) / 2 };
+  const seen = G.ref.state === "stare" ? "seen" : refSees(at);
+  if (seen === "seen") {
+    G.foulsSeen++;
+    G.yellows++;
+    s.regain = true; s.timer = 0.9;
+    const b = G.ball; b.owner = null; b.vx = b.vy = 0;
+    if (G.yellows >= 2) {
+      showCard("card_red");
+      pop(W / 2, 110, "¡ROJA! Expulsado", "#ff5050", 2.6);
+      G.endReason = "red";
+    } else {
+      showCard("card_yellow");
+      pop(W / 2, 110, "¡Tarjeta amarilla!", "#ffe066", 2.2);
+    }
+    return;
+  }
   pop(s.x, s.y - 24, foul.label, "#ffe066");
+  G.suspicion += seen === "corner" ? 45 : 14;
+  if (G.suspicion >= 100) {
+    G.ref.state = "stare"; G.ref.timer = 3; G.ref.label = "¡Te estoy mirando!";
+    G.suspicion = 100;
+  }
   winBall(false);
 }
 
@@ -357,6 +440,13 @@ function pop(x, y, text, color, size = 1) {
 // ---------- update ----------
 function update(dt) {
   if (!G || G.mode !== "play") return;
+  for (const p of G.pops) p.t += dt;
+  G.pops = G.pops.filter(p => p.t < p.life);
+  if (G.freeze > 0) {
+    G.freeze -= dt;
+    if (G.freeze <= 0) { G.ref.card = null; if (G.endReason === "red") G.mode = "end"; }
+    return;
+  }
   G.clock += dt;
   const m = minute();
   updatePlayer(dt);
@@ -375,9 +465,8 @@ function update(dt) {
   }
   updateBall(dt);
   updateKeeper(dt);
-  for (const p of G.pops) p.t += dt;
-  G.pops = G.pops.filter(p => p.t < p.life);
-  if (m >= 90 + STOPPAGE) G.mode = "end";
+  updateRef(dt);
+  if (m >= 90 + STOPPAGE) { G.mode = "end"; G.endReason = "time"; }
 }
 
 // ---------- drawing ----------
@@ -400,6 +489,34 @@ function drawChar(body, arm, x, y, angle, phase, moving, opts = {}) {
   }
   ctx.drawImage(B, -10.5, -15.5);
   ctx.restore();
+}
+
+function drawVision() {
+  const r = G.ref;
+  const col = r.state === "stare" ? "255,70,70" : r.state === "away" ? "255,255,255" : "255,225,80";
+  const a = r.state === "away" ? 0.10 : 0.22;
+  ctx.save();
+  ctx.translate(r.x, r.y);
+  ctx.rotate(r.angle);
+  const g = ctx.createRadialGradient(0, 0, 10, 0, 0, VISION_RANGE);
+  g.addColorStop(0, "rgba(" + col + "," + a + ")");
+  g.addColorStop(1, "rgba(" + col + ",0)");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, VISION_RANGE, -VISION_HALF, VISION_HALF); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function drawRefLabel() {
+  const r = G.ref;
+  let text = r.label;
+  if (r.state === "warn") text = "?";
+  if (!text) return;
+  ctx.font = (r.state === "warn" ? 16 : 8) + "px KFuture, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.6)";
+  ctx.strokeText(text, r.x, r.y - 20);
+  ctx.fillStyle = r.state === "stare" ? "#ff8080" : "#fff";
+  ctx.fillText(text, r.x, r.y - 20);
 }
 
 function drawBall() {
@@ -431,6 +548,10 @@ function drawHudText() {
   ctx.font = "12px KFuture, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
   ctx.fillStyle = "#fff";
   ctx.fillText("JSFC " + G.us + " - " + G.them + " RIVAL   " + clock, W / 2, 16);
+  ctx.textAlign = "left";
+  ctx.fillText("Sospecha " + Math.round(G.suspicion) + "%", 34, 16);
+  for (let i = 0; i < G.yellows; i++) ctx.drawImage(IMG.card_yellow, 34 + i * 14, 32, 11, 12);
+  if (G.mode === "end") { ctx.textAlign = "center"; ctx.font = "20px KFuture, sans-serif"; ctx.fillText(G.endReason === "red" ? "EXPULSADO" : "FINAL", W / 2, 160); }
 }
 
 function draw() {
@@ -438,6 +559,7 @@ function draw() {
   ctx.drawImage(pitchLayer, 0, 0);
   if (!G) return;
   ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  drawVision();
   const k = G.keeper;
   drawChar("keeper_body", "keeper_arm", k.x, k.y, k.angle, k.phase, true);
   const all = [...G.strikers];
@@ -447,7 +569,10 @@ function draw() {
   }
   const p = G.player;
   drawChar("defender_body", "defender_arm", p.x, p.y, p.angle, p.phase, keys["arrowleft"] || keys["arrowright"] || keys["arrowup"] || keys["arrowdown"] || keys["a"] || keys["d"] || keys["w"] || keys["s"]);
+  const r = G.ref;
+  drawChar("ref_body", "ref_arm", r.x, r.y, r.angle, r.phase, r.moving, { armUp: r.card });
   drawBall();
+  drawRefLabel();
   drawPops();
   drawHudText();
 }
