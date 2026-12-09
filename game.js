@@ -141,7 +141,7 @@ const RADIO = {
   es: {
     label: "RADIO BARRIO",
     kickoff: ["¡Rueda la pelota en la cancha del barrio!", "¡Empieza el clásico de Arica!", "Pitazo inicial... ¡y ojo con el defensa!"],
-    unseen: ["¡Qué patudo! Y el árbitro ni se enteró.", "¡El árbitro estaba mirando las nubes!", "¡Bien pillo el defensa!", "¡Al suelo! Y aquí no ha pasado nada.", "¡Ni el VAR lo habría visto!"],
+    unseen: ["¡Qué patudo! Y el árbitro ni se enteró.", "¡El árbitro estaba {d}!", "¡Bien pillo el defensa!", "¡Al suelo! Y aquí no ha pasado nada.", "¡Ni el VAR lo habría visto!"],
     seen: ["¡Te cacharon!", "¡Tarjetazo! El juez no perdona.", "¡Lo pilló el árbitro con las manos en la masa!"],
     stare: ["El árbitro ya sospecha... ¡cuidado!", "El juez no le saca los ojos de encima."],
     clean: ["¡Entrada limpia, de manual!", "¡Así se defiende, sin trampa!", "¡Carrerón y quite perfecto!"],
@@ -155,7 +155,7 @@ const RADIO = {
   en: {
     label: "BLOCK RADIO",
     kickoff: ["The ball is rolling on the neighbourhood pitch!", "Kick-off in the big local derby!", "And we're off... keep an eye on that defender!"],
-    unseen: ["The cheek of it! And the referee missed it.", "The referee was watching the clouds!", "Sneaky defending!", "Down he goes! And nothing to see here.", "Not even VAR would have caught that!"],
+    unseen: ["The cheek of it! And the referee missed it.", "The referee was {d}!", "Sneaky defending!", "Down he goes! And nothing to see here.", "Not even VAR would have caught that!"],
     seen: ["Caught red-handed!", "Card! The referee shows no mercy.", "The referee saw every bit of that!"],
     stare: ["The referee is getting suspicious... careful!", "The referee won't take his eyes off him."],
     clean: ["Textbook clean tackle!", "That's how you defend, no tricks!", "Great run and a perfect tackle!"],
@@ -171,7 +171,10 @@ let radioTimer = 0;
 function radio(kind) {
   const el = document.getElementById("ticker-text");
   if (!el) return;
-  el.textContent = pick(RADIO[LANG][kind]);
+  // a "{d}" line names what the referee is busy with right now; skip it if he is not distracted
+  const busy = G && G.ref && G.ref.state === "away" && G.ref.label ? G.ref.label : "";
+  const lines = RADIO[LANG][kind].filter(l => busy || !l.includes("{d}"));
+  el.textContent = pick(lines).replace("{d}", busy);
   const box = document.getElementById("ticker");
   box.classList.remove("hidden", "flash"); void box.offsetWidth; box.classList.add("flash");
   radioTimer = 4.5;
