@@ -109,6 +109,7 @@ const STR = {
     refLabel: "Árbitro", refEasy: "DESPISTADO", refNormal: "NORMAL", refHard: "ESTRICTO",
     masterHint: "Título de Maestro: solo contra el árbitro ESTRICTO",
     nothing: "...", soundOn: "SONIDO: SÍ", soundOff: "SONIDO: NO",
+    credit: "Arte, audio y fuentes: Kenney.nl (CC0)",
   },
   en: {
     tagline: "Don't let the referee see you!",
@@ -132,6 +133,7 @@ const STR = {
     refLabel: "Referee", refEasy: "DOZY", refNormal: "NORMAL", refHard: "STRICT",
     masterHint: "Master title: only against the STRICT referee",
     nothing: "...", soundOn: "SOUND: ON", soundOff: "SOUND: OFF",
+    credit: "Art, audio and fonts: Kenney.nl (CC0)",
   },
 };
 // radio commentary lines, picked at random per event
@@ -990,6 +992,7 @@ function startMatch() {
   $("title").classList.add("hidden");
   $("goalcard").classList.add("hidden");
   $("end").classList.add("hidden");
+  $("credit").classList.add("hidden");
   $("hud").classList.remove("hidden");
   $("tutorial").classList.remove("hidden");
   if (TOUCH) $("touch").classList.remove("hidden");
@@ -1020,7 +1023,7 @@ function endMatch() {
   $("end-rank").textContent = rankFor();
   const rows = [["refLabel", t(REF().id)], ["statFouls", G.fouls], ["statUnseen", G.fouls - G.foulsSeen], ["statSeen", G.foulsSeen], ["statClean", G.cleanTackles]];
   $("end-stats").innerHTML = rows.map(r => "<tr><td>" + t(r[0]) + "</td><td>" + r[1] + "</td></tr>").join("");
-  setTimeout(() => $("end").classList.remove("hidden"), 500);
+  setTimeout(() => { $("end").classList.remove("hidden"); $("credit").classList.remove("hidden"); }, 500);
 }
 
 // big card for our counter goals: the score ticks up on it
