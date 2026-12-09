@@ -110,3 +110,5 @@ button.mute.off { opacity: 0.6; text-decoration: line-through; }
 @keyframes card-in { from { transform: translateX(-50%) scale(0.3); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
 @keyframes score-tick { 0% { transform: scale(1.8); } 100% { transform: scale(1); } }
 @keyframes board-bump { 0% { transform: scale(1); } 30% { transform: scale(1.25); border-color: #ffe066; } 100% { transform: scale(1); } }
+#title .ref { margin: 0 0 4px; font-size: 15px; background: rgba(255, 224, 102, 0.15); border-color: #ffe066; color: #ffe066; }
+#title .hint { margin: 0 0 12px; font-size: 13px; }

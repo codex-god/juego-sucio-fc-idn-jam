@@ -106,6 +106,8 @@ const STR = {
     goal: "¡GOL!", goalBig: "¡GOOOL!", goalThem: "Gol del rival", miss1: "Atajó el arquero rival", miss2: "¡Afuera por poco!", miss3: "¡En el palo!",
     didHeSee: "¿¡LO VIO!?", peek: "¡Mirada rápida!", didntSee: "¡No vio nada!",
     leash: "¡El DT: vuelve atrás!",
+    refLabel: "Árbitro", refEasy: "DESPISTADO", refNormal: "NORMAL", refHard: "ESTRICTO",
+    masterHint: "Título de Maestro: solo contra el árbitro ESTRICTO",
     nothing: "...", soundOn: "SONIDO: SÍ", soundOff: "SONIDO: NO",
   },
   en: {
@@ -127,6 +129,8 @@ const STR = {
     goal: "GOAL!", goalBig: "GOOOAL!", goalThem: "Rival goal", miss1: "Their keeper saves", miss2: "Just wide!", miss3: "Off the post!",
     didHeSee: "DID HE SEE IT?!", peek: "Quick look!", didntSee: "He saw nothing!",
     leash: "Coach: get back!",
+    refLabel: "Referee", refEasy: "DOZY", refNormal: "NORMAL", refHard: "STRICT",
+    masterHint: "Master title: only against the STRICT referee",
     nothing: "...", soundOn: "SOUND: ON", soundOff: "SOUND: OFF",
   },
 };
@@ -266,6 +270,15 @@ const VISION_HALF = 0.55;     // radians either side of where the referee looks
 const PERIPHERAL = 0.4;       // extra band where he only gets suspicious
 
 let G = null;
+
+// three referees: how long he looks away, how often he sneaks a peek, how fast he gets suspicious
+const REFS = [
+  { id: "refEasy", away: 1.3, peek: 0.5, sus: 0.75, watch: 0.8 },
+  { id: "refNormal", away: 1.0, peek: 1.0, sus: 1.0, watch: 1.0 },
+  { id: "refHard", away: 0.75, peek: 1.6, sus: 1.35, watch: 1.3 },
+];
+let refLevel = 1;
+const REF = () => REFS[refLevel];
 
 function newMatch(mode = "play") {
   G = {
@@ -415,10 +428,10 @@ function updateRef(dt) {
     r.angle = turnToward(r.angle, toBall, 6.5 * dt);
     if (r.timer <= 0) {
       r.state = "away";
-      r.timer = rand(1.7, 3.0) * (m >= 60 ? 0.8 : 1);
+      r.timer = rand(1.7, 3.0) * (m >= 60 ? 0.8 : 1) * REF().away;
       r.awayAngle = toBall + Math.PI + rand(-0.9, 0.9);
       r.label = t(pick(DISTRACTIONS));
-      const peekChance = (m >= 30 ? 0.2 : 0) + (G.suspicion >= 50 ? 0.3 : 0);
+      const peekChance = Math.min(0.85, ((m >= 30 ? 0.2 : 0) + (G.suspicion >= 50 ? 0.3 : 0) + (refLevel === 2 ? 0.1 : 0)) * REF().peek);
       r.peek = Math.random() < peekChance ? r.timer - rand(0.6, 1.0) : 0;
     }
   } else if (r.state === "away") {
@@ -428,7 +441,7 @@ function updateRef(dt) {
     else if (r.peek && r.timer < r.peek) { r.state = "watch"; r.timer = rand(1.6, 2.6); r.label = ""; r.peek = 0; pop(r.x, r.y - 30, t("peek"), "#ff8080"); sfx("question", 0.7, 1.3); }
   } else if (r.state === "warn") {
     r.angle = r.awayAngle + Math.sin(r.timer * 40) * 0.08;
-    if (r.timer <= 0) { r.state = "watch"; r.timer = rand(2.0, 3.4); r.label = ""; }
+    if (r.timer <= 0) { r.state = "watch"; r.timer = rand(2.0, 3.4) * REF().watch; r.label = ""; }
   } else if (r.state === "stare") {
     r.angle = turnToward(r.angle, Math.atan2(G.player.y - r.y, G.player.x - r.x), 8 * dt);
     if (r.timer <= 0) { r.state = "watch"; r.timer = rand(1.5, 2.5); r.label = ""; G.suspicion = 35; }
@@ -573,7 +586,7 @@ function resolveFoul(s, foul) {
   stars(s.x, s.y);
   radio("unseen");
   // he may not see it, but he can hear it when it happens close by
-  G.suspicion += seen === "corner" ? 50 : dist(G.ref, s) < 130 ? 38 : 22;
+  G.suspicion += (seen === "corner" ? 50 : dist(G.ref, s) < 130 ? 38 : 22) * REF().sus;
   if (G.suspicion >= 100) {
     G.ref.state = "stare"; G.ref.timer = 3;
     sfx("error", 0.7);
@@ -955,6 +968,7 @@ function applyLang() {
   document.documentElement.lang = LANG;
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
   $("lang").textContent = t("lang");
+  $("ref").textContent = t("refLabel") + ": " + t(REF().id);
   setMute(AUDIO.muted);
 }
 
@@ -979,7 +993,7 @@ function rankFor() {
   const unseen = G.fouls - G.foulsSeen;
   if (G.endReason === "red") return t("rankRed");
   if (G.fouls === 0) return t("rankClean");
-  if (unseen >= 8 && G.us > G.them) return t("rankMaster");
+  if (unseen >= 8 && G.us > G.them && refLevel === 2) return t("rankMaster");
   if (unseen >= 4) return t("rankChoro");
   return t("rankPillo");
 }
@@ -997,7 +1011,7 @@ function endMatch() {
   $("end-title").textContent = t(res);
   $("end-score").textContent = "JSFC " + G.us + " - " + G.them + " " + t("rivals");
   $("end-rank").textContent = rankFor();
-  const rows = [["statFouls", G.fouls], ["statUnseen", G.fouls - G.foulsSeen], ["statSeen", G.foulsSeen], ["statClean", G.cleanTackles]];
+  const rows = [["refLabel", t(REF().id)], ["statFouls", G.fouls], ["statUnseen", G.fouls - G.foulsSeen], ["statSeen", G.foulsSeen], ["statClean", G.cleanTackles]];
   $("end-stats").innerHTML = rows.map(r => "<tr><td>" + t(r[0]) + "</td><td>" + r[1] + "</td></tr>").join("");
   setTimeout(() => $("end").classList.remove("hidden"), 500);
 }
@@ -1044,6 +1058,9 @@ window.addEventListener("pointerdown", () => AUDIO.unlock(), { once: true });
 
 $("play").addEventListener("click", startMatch);
 $("again").addEventListener("click", startMatch);
+$("ref").addEventListener("click", e => {
+  AUDIO.unlock(); refLevel = (refLevel + 1) % REFS.length; sfx("whistle", 0.5, 1.15); applyLang(); e.currentTarget.blur();
+});
 $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; applyLang(); });
 window.addEventListener("keydown", e => {
   if (!G) return;
