@@ -81,6 +81,377 @@ function buildPitch() {
   pitchLayer = c;
 }
 
+
+// ---------- helpers ----------
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[(Math.random() * arr.length) | 0];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+const turnToward = (cur, target, maxStep) => { const d = angDiff(cur, target); return cur + clamp(d, -maxStep, maxStep); };
+
+// ---------- input ----------
+const keys = {};
+const pressed = {};
+window.addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (!keys[k]) pressed[k] = true;
+  keys[k] = true;
+  if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(k)) e.preventDefault();
+});
+window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+const takePress = (...ks) => { let hit = false; for (const k of ks) if (pressed[k]) { hit = true; pressed[k] = false; } return hit; };
+
+// ---------- match rules ----------
+const SEC_PER_MIN = 1.5;      // 90' last about 2 minutes 15 seconds
+const STOPPAGE = 3;           // minutes of added time
+const SHOOT_SAVE_CHANCE = 0.3;
+
+let G = null;
+
+function newMatch() {
+  G = {
+    mode: "play", clock: 0, us: 0, them: 0,
+    fouls: 0, foulsSeen: 0, cleanTackles: 0,
+    player: { x: 150, y: 180, angle: 0, vx: 0, vy: 0, phase: 0, stumble: 0, cooldown: 0 },
+    keeper: { x: PITCH.goalX + 8, y: 180, angle: 0, phase: 0 },
+    strikers: [], spawnTimer: 1.2,
+    ball: { x: 660, y: 180, vx: 0, vy: 0, owner: null, spin: 0, shot: null, counter: false },
+    counterTimer: 0, counterClean: false,
+    pops: [],
+  };
+}
+
+function minute() { return G.clock / SEC_PER_MIN; }
+
+// ---------- strikers ----------
+function spawnStriker() {
+  const m = minute();
+  const n = 1 + ((Math.random() * 5) | 0);
+  const s = {
+    x: 668, y: rand(70, 290), angle: Math.PI, phase: rand(0, 6),
+    body: "striker_body_" + n, arm: n % 2 ? "striker_arm_1" : "striker_arm_2",
+    speed: (m >= 45 ? 55 : 44) + rand(-3, 5) + (m >= 80 ? 6 : 0),
+    weave: rand(0, 6.28), shootX: rand(128, 150), state: "carry", timer: 0, vx: 0, vy: 0,
+  };
+  G.strikers.push(s);
+  if (!G.ball.owner && !G.ball.shot && !G.ball.counter) { G.ball.owner = s; }
+  return s;
+}
+
+function carrier() { return G.ball.owner; }
+
+function updateStriker(s, dt) {
+  s.timer -= dt;
+  if (s.state === "carry") {
+    if (G.ball.owner !== s) {
+      // ball got loose while this striker was still running: chase it if free
+      if (!G.ball.owner && !G.ball.shot && !G.ball.counter && dist(s, G.ball) < 14) G.ball.owner = s;
+    }
+    const goal = { x: PITCH.goalX, y: 180 };
+    let ty = 180 + Math.sin(G.clock * 1.4 + s.weave) * 75;
+    if (s.x < 260) ty = 180 + (ty - 180) * 0.4;
+    let dx = goal.x - s.x, dy = ty - s.y;
+    const d = Math.hypot(dx, dy) || 1;
+    dx /= d; dy /= d;
+    // sidestep the defender when he is right in front
+    const p = G.player;
+    const px = p.x - s.x, py = p.y - s.y, pd = Math.hypot(px, py);
+    if (pd < 46 && px * dx + py * dy > 0) {
+      const side = (px * dy - py * dx) > 0 ? 1 : -1;
+      const push = (46 - pd) / 46 * (minute() >= 45 ? 1.3 : 1.0);
+      dx += -dy * side * push * 1.2; dy += dx * side * push * 1.2;
+    }
+    const n2 = Math.hypot(dx, dy) || 1;
+    s.vx = dx / n2 * s.speed; s.vy = dy / n2 * s.speed;
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    s.y = clamp(s.y, PITCH.top + 14, PITCH.bottom - 14);
+    s.angle = turnToward(s.angle, Math.atan2(s.vy, s.vx), 8 * dt);
+    s.phase += dt * 10;
+    if (G.ball.owner === s && s.x <= s.shootX) shoot(s);
+  } else if (s.state === "down") {
+    if (s.timer <= 0) { s.state = s.regain ? "carry" : "leave"; if (s.regain && !G.ball.owner) { G.ball.owner = s; G.ball.vx = G.ball.vy = 0; } s.regain = false; }
+  } else if (s.state === "stagger") {
+    s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.9; s.vy *= 0.9;
+    if (s.timer <= 0) s.state = "leave";
+  } else if (s.state === "leave") {
+    s.vx = 60; s.vy = 0;
+    s.x += s.vx * dt;
+    s.angle = turnToward(s.angle, 0, 6 * dt);
+    s.phase += dt * 9;
+  }
+}
+
+function shoot(s) {
+  const b = G.ball;
+  b.owner = null;
+  const ty = rand(PITCH.goalTop + 6, PITCH.goalBottom - 6);
+  const dx = PITCH.goalX - 6 - b.x, dy = ty - b.y, d = Math.hypot(dx, dy);
+  b.vx = dx / d * 270; b.vy = dy / d * 270;
+  b.shot = { saved: Math.random() < SHOOT_SAVE_CHANCE, targetY: ty };
+  s.state = "leave";
+  pop(s.x, s.y - 20, "¡Remate!", "#fff");
+}
+
+// ---------- defender actions ----------
+const FOULS = [
+  { id: "shirt", label: "¡Tirón de camiseta!" },
+  { id: "trip", label: "¡Zancadilla!" },
+  { id: "elbow", label: "¡Codazo!" },
+];
+
+function nearestCarrier(maxD) {
+  let best = null, bd = maxD;
+  for (const s of G.strikers) {
+    if (s.state !== "carry") continue;
+    const d = dist(s, G.player);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+
+function dirtyPlay() {
+  const p = G.player;
+  if (p.cooldown > 0 || p.stumble > 0) return;
+  p.cooldown = 0.45;
+  const s = nearestCarrier(30);
+  if (!s) { pop(p.x, p.y - 22, "...", "#ddd"); return; }
+  const foul = pick(FOULS);
+  G.fouls++;
+  s.state = "down"; s.timer = 1.1; s.fallAngle = s.angle + (Math.random() < 0.5 ? 1.4 : -1.4);
+  resolveFoul(s, foul);
+}
+
+function resolveFoul(s, foul) {
+  pop(s.x, s.y - 24, foul.label, "#ffe066");
+  winBall(false);
+}
+
+function cleanTackle() {
+  const p = G.player;
+  if (p.cooldown > 0 || p.stumble > 0) return;
+  p.cooldown = 0.45;
+  const s = nearestCarrier(26);
+  let ok = false;
+  if (s && G.ball.owner === s) {
+    const toBall = Math.atan2(G.ball.y - p.y, G.ball.x - p.x);
+    const facing = Math.abs(angDiff(p.angle, toBall)) < 1.0;
+    // must be in front of the striker: he is running at you
+    const inFront = (p.x - s.x) * Math.cos(s.angle) + (p.y - s.y) * Math.sin(s.angle) > 0;
+    ok = facing && inFront;
+  }
+  if (ok) {
+    G.cleanTackles++;
+    s.state = "stagger"; s.timer = 0.5; s.vx = Math.cos(s.angle) * -30; s.vy = Math.sin(s.angle) * -30;
+    pop(p.x, p.y - 24, "¡Entrada limpia!", "#9cf");
+    winBall(true);
+  } else {
+    p.stumble = 0.6;
+    p.vx = Math.cos(p.angle) * 120; p.vy = Math.sin(p.angle) * 120;
+    pop(p.x, p.y - 22, "¡Al aire!", "#fbb");
+  }
+}
+
+function winBall(clean) {
+  const b = G.ball;
+  b.owner = null; b.shot = null; b.counter = true;
+  b.x = G.player.x + 8; b.y = G.player.y;
+  const a = Math.atan2(rand(-60, 60), 300);
+  b.vx = Math.cos(a) * 330; b.vy = Math.sin(a) * 330;
+  G.counterTimer = 1.6; G.counterClean = clean;
+}
+
+function resolveCounter() {
+  const chance = G.counterClean ? 0.45 : 0.3;
+  if (Math.random() < chance) {
+    G.us++;
+    pop(W / 2, 90, "¡GOL!", "#ffe066", 3);
+  } else {
+    pop(W / 2, 90, pick(["Atajó el arquero rival", "¡Afuera por poco!", "¡En el palo!"]), "#fff", 1.4);
+  }
+  const b = G.ball;
+  b.counter = false; b.vx = b.vy = 0; b.x = 700; b.y = 180;
+}
+
+// ---------- ball & keeper ----------
+function updateBall(dt) {
+  const b = G.ball;
+  if (b.owner) {
+    const o = b.owner;
+    const lead = 11 + Math.sin(o.phase * 0.5) * 2;
+    b.x = o.x + Math.cos(o.angle) * lead; b.y = o.y + Math.sin(o.angle) * lead;
+    b.spin += dt * 8;
+    return;
+  }
+  b.x += b.vx * dt; b.y += b.vy * dt;
+  b.spin += Math.hypot(b.vx, b.vy) * dt * 0.05;
+  if (b.counter) {
+    G.counterTimer -= dt;
+    if (G.counterTimer <= 0) resolveCounter();
+    return;
+  }
+  if (b.shot) {
+    const k = G.keeper;
+    if (b.shot.saved && b.x < k.x + 6 && Math.abs(b.y - k.y) < 22) {
+      b.shot = null;
+      b.vx = rand(120, 180); b.vy = (b.y < 180 ? -1 : 1) * rand(120, 180);
+      pop(k.x + 20, k.y - 20, "¡Atajada!", "#9f9");
+      return;
+    }
+    if (b.x <= PITCH.goalX - 4) {
+      b.shot = null;
+      G.them++;
+      b.vx *= 0.1; b.vy *= 0.1;
+      pop(W / 2, 90, "Gol del rival", "#ff8080", 2);
+      setTimeout(() => { if (G) { b.x = 700; b.y = 180; b.vx = b.vy = 0; } }, 900);
+    }
+    return;
+  }
+  b.vx *= Math.pow(0.25, dt); b.vy *= Math.pow(0.25, dt);
+  if (b.y < PITCH.top + 4 || b.y > PITCH.bottom - 4) { b.vy *= -0.6; b.y = clamp(b.y, PITCH.top + 4, PITCH.bottom - 4); }
+}
+
+function updateKeeper(dt) {
+  const k = G.keeper, b = G.ball;
+  const target = b.shot ? b.shot.targetY : clamp(b.y, PITCH.goalTop + 6, PITCH.goalBottom - 6);
+  const sp = b.shot ? (b.shot.saved ? 220 : 70) : 60;
+  const dy = clamp(target - k.y, -sp * dt, sp * dt);
+  k.y += dy;
+  k.angle = turnToward(k.angle, Math.atan2(b.y - k.y, b.x - k.x), 6 * dt);
+  k.phase += Math.abs(dy) * 0.4;
+}
+
+// ---------- player ----------
+function updatePlayer(dt) {
+  const p = G.player;
+  p.cooldown -= dt;
+  if (p.stumble > 0) {
+    p.stumble -= dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vx *= Math.pow(0.02, dt); p.vy *= Math.pow(0.02, dt);
+  } else {
+    let mx = 0, my = 0;
+    if (keys["arrowleft"] || keys["a"]) mx -= 1;
+    if (keys["arrowright"] || keys["d"]) mx += 1;
+    if (keys["arrowup"] || keys["w"]) my -= 1;
+    if (keys["arrowdown"] || keys["s"]) my += 1;
+    const m = Math.hypot(mx, my);
+    if (m > 0) {
+      mx /= m; my /= m;
+      p.x += mx * 105 * dt; p.y += my * 105 * dt;
+      p.angle = turnToward(p.angle, Math.atan2(my, mx), 12 * dt);
+      p.phase += dt * 12;
+    }
+  }
+  p.x = clamp(p.x, PITCH.goalX + 12, PITCH.halfX - 10);
+  p.y = clamp(p.y, PITCH.top + 12, PITCH.bottom - 12);
+  if (takePress(" ")) dirtyPlay();
+  if (takePress("shift")) cleanTackle();
+}
+
+// ---------- pop text ----------
+function pop(x, y, text, color, size = 1) {
+  G.pops.push({ x, y, text, color, size, t: 0, life: size > 1.5 ? 1.6 : 1.1 });
+}
+
+// ---------- update ----------
+function update(dt) {
+  if (!G || G.mode !== "play") return;
+  G.clock += dt;
+  const m = minute();
+  updatePlayer(dt);
+  G.spawnTimer -= dt;
+  const want = m >= 80 ? 2 : 1;
+  const active = G.strikers.filter(s => s.state === "carry").length;
+  if (active < want && G.spawnTimer <= 0 && !G.ball.shot && !G.ball.counter) {
+    spawnStriker();
+    G.spawnTimer = m >= 45 ? 0.9 : 1.3;
+  }
+  for (const s of G.strikers) updateStriker(s, dt);
+  G.strikers = G.strikers.filter(s => s.x < 700);
+  if (!G.ball.owner && !G.ball.shot && !G.ball.counter) {
+    const free = G.strikers.find(s => s.state === "carry");
+    if (free) G.ball.owner = free;
+  }
+  updateBall(dt);
+  updateKeeper(dt);
+  for (const p of G.pops) p.t += dt;
+  G.pops = G.pops.filter(p => p.t < p.life);
+  if (m >= 90 + STOPPAGE) G.mode = "end";
+}
+
+// ---------- drawing ----------
+function drawChar(body, arm, x, y, angle, phase, moving, opts = {}) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  const sw = moving ? Math.sin(phase) * 4 : 0;
+  const A = IMG[arm], B = IMG[body];
+  if (opts.armUp) {
+    // referee showing a card: one arm raised straight out with the card in hand
+    ctx.drawImage(A, -2 + sw, -16, 19, 13);
+    ctx.save(); ctx.translate(16, 6); ctx.rotate(-0.5);
+    ctx.drawImage(A, -4, -6, 19, 13);
+    ctx.drawImage(IMG[opts.armUp], 12, -8, 11, 12);
+    ctx.restore();
+  } else {
+    ctx.drawImage(A, -4 + sw, -17.5, 19, 13);
+    ctx.drawImage(A, -4 - sw, 4.5, 19, 13);
+  }
+  ctx.drawImage(B, -10.5, -15.5);
+  ctx.restore();
+}
+
+function drawBall() {
+  const b = G.ball;
+  ctx.save();
+  ctx.translate(b.x, b.y); ctx.rotate(b.spin);
+  ctx.drawImage(IMG.ball, -6, -6, 12, 12);
+  ctx.restore();
+}
+
+function drawPops() {
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const p of G.pops) {
+    const k = p.t / p.life;
+    const s = p.size * (k < 0.15 ? 0.6 + k / 0.15 * 0.4 : 1);
+    ctx.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : 1;
+    ctx.font = Math.round(11 * s) + "px KFuture, sans-serif";
+    ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.65)";
+    const y = p.y - k * 12;
+    ctx.strokeText(p.text, p.x, y);
+    ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawHudText() {
+  const m = Math.min(Math.floor(minute()), 90 + STOPPAGE);
+  const clock = m > 90 ? "90+" + (m - 90) + "'" : m + "'";
+  ctx.font = "12px KFuture, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+  ctx.fillStyle = "#fff";
+  ctx.fillText("JSFC " + G.us + " - " + G.them + " RIVAL   " + clock, W / 2, 16);
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(pitchLayer, 0, 0);
+  if (!G) return;
+  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  const k = G.keeper;
+  drawChar("keeper_body", "keeper_arm", k.x, k.y, k.angle, k.phase, true);
+  const all = [...G.strikers];
+  for (const s of all) {
+    const ang = s.state === "down" ? s.fallAngle : s.angle;
+    drawChar(s.body, s.arm, s.x, s.y, ang, s.phase, s.state !== "down");
+  }
+  const p = G.player;
+  drawChar("defender_body", "defender_arm", p.x, p.y, p.angle, p.phase, keys["arrowleft"] || keys["arrowright"] || keys["arrowup"] || keys["arrowdown"] || keys["a"] || keys["d"] || keys["w"] || keys["s"]);
+  drawBall();
+  drawPops();
+  drawHudText();
+}
+
 // ---------- main loop ----------
 let last = 0;
 function frame(t) {
@@ -91,15 +462,9 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 
-function update(dt) {}
-
-function draw() {
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(pitchLayer, 0, 0);
-}
-
-loadImages().then(() => {
+Promise.all([loadImages(), document.fonts.load("12px KFuture"), document.fonts.load("12px KNarrow")]).then(() => {
   fit();
   buildPitch();
+  newMatch();
   requestAnimationFrame(frame);
 }).catch(err => console.error(err));
