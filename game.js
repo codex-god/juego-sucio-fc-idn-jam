@@ -20,7 +20,7 @@ const IMG_NAMES = [
   "grass", "pitch_marks", "net", "ball", "card_yellow", "card_red", "dust", "star",
   "defender_body", "defender_arm", "ref_body", "ref_arm", "keeper_body", "keeper_arm",
   "striker_body_1", "striker_body_2", "striker_body_3", "striker_body_4", "striker_body_5",
-  "striker_arm_1", "striker_arm_2",
+  "striker_arm_1", "striker_arm_2", "linesman_body", "flag",
 ];
 const IMG = {};
 function loadImages() {
@@ -63,6 +63,9 @@ function buildPitch() {
   // corner arcs
   g.drawImage(M, 328, 8, 30, 30, PITCH.goalX - 1, PITCH.top - 1, 30, 30);
   g.drawImage(M, 328, 90, 30, 30, PITCH.goalX - 1, PITCH.bottom - 29, 30, 30);
+  // penalty arc: the right edge of the sheet's big circle, centred on the penalty spot
+  // (scaled to 0.6 so its radius matches the box; drawn twice to keep the line weight)
+  for (const o of [0, 0.8]) g.drawImage(M, 597, 24, 37, 144, PITCH.spot.x + 31.8 + o, PITCH.spot.y - 43.2, 22.2, 86.4);
   // penalty spot
   g.drawImage(M, 28, 91, 8, 9, PITCH.spot.x - 4, PITCH.spot.y - 4, 8, 9);
   // centre circle, left half (circle in the sheet is centred at 544,96 with radius 88)
@@ -270,6 +273,7 @@ function newMatch(mode = "play") {
     fouls: 0, foulsSeen: 0, cleanTackles: 0,
     player: { x: 150, y: 180, angle: 0, vx: 0, vy: 0, phase: 0, stumble: 0, cooldown: 0 },
     keeper: { x: PITCH.goalX + 8, y: 180, angle: 0, phase: 0 },
+    linesman: { x: 300, y: PITCH.bottom + 3, angle: -Math.PI / 2, phase: 0, moving: false },
     strikers: [], spawnTimer: 1.2,
     ball: { x: 660, y: 180, vx: 0, vy: 0, owner: null, spin: 0, shot: null, counter: false },
     counterTimer: 0, counterClean: false,
@@ -686,6 +690,15 @@ function updateBall(dt) {
   if (b.y < PITCH.top + 4 || b.y > PITCH.bottom - 4) { b.vy *= -0.6; b.y = clamp(b.y, PITCH.top + 4, PITCH.bottom - 4); }
 }
 
+// assistant referee on the near touchline: keeps level with the ball, flag in hand
+function updateLinesman(dt) {
+  const l = G.linesman, b = G.ball;
+  const dx = clamp(b.x, 40, 600) - l.x;
+  l.moving = Math.abs(dx) > 4;
+  if (l.moving) { l.x += Math.sign(dx) * Math.min(Math.abs(dx), 75 * dt); l.phase += dt * 10; }
+  l.angle = turnToward(l.angle, l.moving ? (dx > 0 ? -0.6 : -Math.PI + 0.6) : Math.atan2(b.y - l.y, b.x - l.x), 5 * dt);
+}
+
 function updateKeeper(dt) {
   const k = G.keeper, b = G.ball;
   const target = b.shot ? b.shot.targetY : clamp(b.y, PITCH.goalTop + 6, PITCH.goalBottom - 6);
@@ -798,6 +811,7 @@ function update(dt) {
   }
   updateBall(dt);
   updateKeeper(dt);
+  updateLinesman(dt);
   updateRef(dt);
   if (m >= 90 + STOPPAGE) { G.endReason = "time"; endMatch(); }
 }
@@ -809,7 +823,12 @@ function drawChar(body, arm, x, y, angle, phase, moving, opts = {}) {
   ctx.rotate(angle);
   const sw = moving ? Math.sin(phase) * 4 : 0;
   const A = IMG[arm], B = IMG[body];
-  if (opts.armUp) {
+  if (opts.hold) {
+    // one arm swinging, the other holding a flag out to the side
+    ctx.drawImage(A, -4 + sw, -17.5, 19, 13);
+    ctx.drawImage(A, -4, 4.5, 19, 13);
+    ctx.drawImage(IMG[opts.hold], 8, 6, 16, 13.5);
+  } else if (opts.armUp) {
     // referee showing a card: one arm raised straight out with the card in hand
     ctx.drawImage(A, -2 + sw, -16, 19, 13);
     ctx.save(); ctx.translate(16, 6); ctx.rotate(-0.5);
@@ -909,6 +928,8 @@ function draw() {
   ctx.setTransform(SCALE * z, 0, 0, SCALE * z, ox, oy);
   ctx.drawImage(pitchLayer, 0, 0, W, H);
   drawVision();
+  const l = G.linesman;
+  drawChar("linesman_body", "ref_arm", l.x, l.y, l.angle, l.phase, l.moving, { hold: "flag" });
   const k = G.keeper;
   drawChar("keeper_body", "keeper_arm", k.x, k.y, k.angle, k.phase, true);
   const all = [...G.strikers];

@@ -1,7 +1,7 @@
 Juego Sucio FC - IDN Jam Arica 2026
 
 Art, audio and fonts: Kenney (www.kenney.nl), all CC0 1.0 (public domain)
-  - Sports Pack: players, referee, keeper, ball, cards, pitch markings, goal net
+  - Sports Pack: players, referee, assistant referee and flag, keeper, ball, cards, pitch markings, goal net
   - Particle Pack: tackle dust, impact star
   - Music Jingles: pizzicato bed, goal / card / win / lose stingers
   - Impact Sounds: kicks, tackles, footsteps, post
