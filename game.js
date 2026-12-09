@@ -91,7 +91,7 @@ const STR = {
     tagline: "¡Que no te vea el árbitro!",
     pitchLine: "Eres el último defensa del barrio y los delanteros rivales vienen de a uno. Bótalos cuando el árbitro mire para otro lado... o juega limpio, si te atreves.",
     ctrlMove: "moverse", ctrlFoul: "jugada sucia (tirón, zancadilla)", ctrlClean: "entrada limpia (arriesgada)",
-    keySpace: "ESPACIO", play: "JUGAR", tFoul: "FALTA", tClean: "LIMPIA", lang: "ENGLISH",
+    keySpace: "ESPACIO", keyShift: "SHIFT", play: "JUGAR", tFoul: "FALTA", tClean: "LIMPIA", lang: "ENGLISH",
     tutFoul: "falta (si no te ve el árbitro)", tutClean: "entrada limpia (si fallas, te rematan)", tutCards: "y te vas a las duchas",
     suspicion: "Sospecha", rivals: "RIVAL",
     rankLabel: "Tu título", again: "REVANCHA", againHint: "o presiona Enter",
@@ -114,7 +114,7 @@ const STR = {
     tagline: "Don't let the referee see you!",
     pitchLine: "You are the last defender on the block and rival strikers come at you one by one. Knock them down while the referee looks away... or play clean, if you dare.",
     ctrlMove: "move", ctrlFoul: "dirty play (shirt pull, trip)", ctrlClean: "clean tackle (risky)",
-    keySpace: "SPACE", play: "PLAY", tFoul: "FOUL", tClean: "CLEAN", lang: "ESPAÑOL",
+    keySpace: "SPACE", keyShift: "SHIFT", play: "PLAY", tFoul: "FOUL", tClean: "CLEAN", lang: "ESPAÑOL",
     tutFoul: "foul (if the referee isn't looking)", tutClean: "clean tackle (miss and they shoot)", tutCards: "and you're off",
     suspicion: "Suspicion", rivals: "RIVALS",
     rankLabel: "Your title", again: "REMATCH", againHint: "or press Enter",
@@ -176,7 +176,13 @@ function radio(kind) {
 }
 
 let LANG = "es";
-const t = k => (STR[LANG][k] !== undefined ? STR[LANG][k] : k);
+const TOUCH = window.matchMedia("(pointer: coarse)").matches;
+// on phones the key hints name the on-screen buttons instead
+const TOUCH_KEYS = { keySpace: "tFoul", keyShift: "tClean" };
+const t = k => {
+  if (TOUCH && TOUCH_KEYS[k]) k = TOUCH_KEYS[k];
+  return STR[LANG][k] !== undefined ? STR[LANG][k] : k;
+};
 
 // ---------- audio (all Kenney: Music Jingles, Impact, RPG, Interface, Voiceover) ----------
 const SFX_NAMES = ["kick", "kick2", "thud", "thud2", "tackle", "step1", "step2", "post", "cloth1", "cloth2",
@@ -241,8 +247,7 @@ window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
 const touch = { id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
 function setupTouch() {
   const pad = document.getElementById("touch");
-  if (!window.matchMedia("(pointer: coarse)").matches) return;
-  pad.classList.remove("hidden");
+  if (!TOUCH) return;
   const stage = document.getElementById("stage");
   stage.addEventListener("touchstart", e => {
     for (const t0 of e.changedTouches) {
@@ -987,6 +992,7 @@ function startMatch() {
   $("end").classList.add("hidden");
   $("hud").classList.remove("hidden");
   $("tutorial").classList.remove("hidden");
+  if (TOUCH) $("touch").classList.remove("hidden");
 }
 
 function rankFor() {
@@ -1008,6 +1014,7 @@ function endMatch() {
   else if (res === "draw") sfx("vo_its_a_tie", 0.9, 1, 1.6);
   $("tutorial").classList.add("hidden");
   $("ticker").classList.add("hidden");
+  $("touch").classList.add("hidden");
   $("end-title").textContent = t(res);
   $("end-score").textContent = "JSFC " + G.us + " - " + G.them + " " + t("rivals");
   $("end-rank").textContent = rankFor();
