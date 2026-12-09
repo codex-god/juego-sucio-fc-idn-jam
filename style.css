@@ -92,3 +92,21 @@ button.mute.off { opacity: 0.6; text-decoration: line-through; }
 }
 #touch #t-foul { background: rgba(255, 224, 102, 0.85); color: #14301f; }
 #stage { touch-action: none; }
+
+#goalcard {
+  position: absolute; left: 50%; top: 150px; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: rgba(10, 40, 24, 0.9); border: 3px solid #fff; border-radius: 14px; padding: 10px 40px 12px;
+  box-shadow: 0 8px 0 rgba(0,0,0,0.25);
+}
+#goalcard b { font-family: "KFuture", sans-serif; font-size: 56px; color: #ffe066; text-shadow: 0 5px 0 #7a5d00; letter-spacing: 2px; }
+#goalcard span { font-family: "KFuture", sans-serif; font-size: 22px; color: #fff; }
+#goalcard span.tick { animation: score-tick 0.35s ease-out; color: #ffe066; }
+#goalcard.missed { padding: 8px 26px; }
+#goalcard.missed b { font-size: 26px; color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,0.4); }
+#goalcard.missed span { display: none; }
+#goalcard.show { animation: card-in 0.3s cubic-bezier(.2, 1.6, .4, 1); }
+#board.bump { animation: board-bump 0.5s ease-out 0.45s; }
+@keyframes card-in { from { transform: translateX(-50%) scale(0.3); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+@keyframes score-tick { 0% { transform: scale(1.8); } 100% { transform: scale(1); } }
+@keyframes board-bump { 0% { transform: scale(1); } 30% { transform: scale(1.25); border-color: #ffe066; } 100% { transform: scale(1); } }

@@ -100,7 +100,7 @@ const STR = {
     d4: "discutiendo con el DT", d5: "mirando el celular", d6: "buscando su silbato",
     stare: "¡Te estoy mirando!", yellow: "¡Tarjeta amarilla!", redCard: "¡ROJA! Expulsado",
     clean: "¡Entrada limpia!", whiff: "¡Al aire!", shot: "¡Remate!", save: "¡Atajada!",
-    goal: "¡GOL!", goalThem: "Gol del rival", miss1: "Atajó el arquero rival", miss2: "¡Afuera por poco!", miss3: "¡En el palo!",
+    goal: "¡GOL!", goalBig: "¡GOOOL!", goalThem: "Gol del rival", miss1: "Atajó el arquero rival", miss2: "¡Afuera por poco!", miss3: "¡En el palo!",
     didHeSee: "¿¡LO VIO!?", peek: "¡Mirada rápida!", didntSee: "¡No vio nada!",
     leash: "¡El DT: vuelve atrás!",
     nothing: "...", soundOn: "SONIDO: SÍ", soundOff: "SONIDO: NO",
@@ -121,7 +121,7 @@ const STR = {
     d4: "arguing with the coach", d5: "checking his phone", d6: "looking for his whistle",
     stare: "I'm watching you!", yellow: "Yellow card!", redCard: "RED! Sent off",
     clean: "Clean tackle!", whiff: "Missed!", shot: "Shot!", save: "Saved!",
-    goal: "GOAL!", goalThem: "Rival goal", miss1: "Their keeper saves", miss2: "Just wide!", miss3: "Off the post!",
+    goal: "GOAL!", goalBig: "GOOOAL!", goalThem: "Rival goal", miss1: "Their keeper saves", miss2: "Just wide!", miss3: "Off the post!",
     didHeSee: "DID HE SEE IT?!", peek: "Quick look!", didntSee: "He saw nothing!",
     leash: "Coach: get back!",
     nothing: "...", soundOn: "SOUND: ON", soundOff: "SOUND: OFF",
@@ -621,20 +621,23 @@ function winBall(clean) {
   b.vx = Math.cos(a) * 330; b.vy = Math.sin(a) * 330;
   sfx("kick", 1);
   G.counterTimer = 1.6; G.counterClean = clean;
+  focusCam(W - 140, b.y, 1.3);
 }
 
 function resolveCounter() {
   const chance = G.counterClean ? COUNTER_CLEAN : COUNTER_FOUL;
   if (Math.random() < chance) {
     G.us++;
-    popScreen(W / 2, 90, t("goal"), "#ffe066", 3);
-    sfx("goal", 0.75);
+    goalCard(true);
+    sfx("goal", 0.75); sfx("win", 0.45, 1, 0.5); sfx("vo_correct", 0.6, 1, 0.2);
     G.shake = 0.35;
+    for (let i = 0; i < 4; i++) stars(W - 30 - i * 26, 120 + i * 40);
     radio("goalUs");
   } else {
-    popScreen(W / 2, 90, t(pick(["miss1", "miss2", "miss3"])), "#fff", 1.4);
+    goalCard(false, t(pick(["miss1", "miss2", "miss3"])));
     sfx("post", 0.6);
   }
+  focusCam(W / 2, H / 2, 1);
   const b = G.ball;
   b.counter = false; b.vx = b.vy = 0; b.x = 700; b.y = 180;
 }
@@ -652,6 +655,8 @@ function updateBall(dt) {
   b.x += b.vx * dt; b.y += b.vy * dt;
   b.spin += Math.hypot(b.vx, b.vy) * dt * 0.05;
   if (b.counter) {
+    // the camera rides with the counter attack towards the far end
+    focusCam(Math.min(b.x, W - 120), clamp(b.y, 90, 270), 1.3);
     G.counterTimer -= dt;
     if (G.counterTimer <= 0) resolveCounter();
     return;
@@ -943,6 +948,7 @@ function startMatch() {
   radio("kickoff");
   G.tutorial = 9;
   $("title").classList.add("hidden");
+  $("goalcard").classList.add("hidden");
   $("end").classList.add("hidden");
   $("hud").classList.remove("hidden");
   $("tutorial").classList.remove("hidden");
@@ -973,6 +979,21 @@ function endMatch() {
   const rows = [["statFouls", G.fouls], ["statUnseen", G.fouls - G.foulsSeen], ["statSeen", G.foulsSeen], ["statClean", G.cleanTackles]];
   $("end-stats").innerHTML = rows.map(r => "<tr><td>" + t(r[0]) + "</td><td>" + r[1] + "</td></tr>").join("");
   setTimeout(() => $("end").classList.remove("hidden"), 500);
+}
+
+// big card for our counter goals: the score ticks up on it
+let goalCardTimer = null;
+function goalCard(scored, text) {
+  const el = $("goalcard");
+  el.className = scored ? "scored" : "missed";
+  $("goalcard-big").textContent = scored ? t("goalBig") : text;
+  $("goalcard-score").textContent = scored ? "JSFC " + (G.us - 1) + " - " + G.them : "";
+  void el.offsetWidth; el.classList.add("show");
+  if (scored) setTimeout(() => { $("goalcard-score").textContent = "JSFC " + G.us + " - " + G.them; $("goalcard-score").classList.add("tick"); }, 450);
+  $("goalcard-score").classList.remove("tick");
+  $("board").classList.remove("bump"); void $("board").offsetWidth; if (scored) $("board").classList.add("bump");
+  clearTimeout(goalCardTimer);
+  goalCardTimer = setTimeout(() => el.classList.add("hidden"), scored ? 1900 : 1100);
 }
 
 function updateHud() {
