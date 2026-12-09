@@ -777,7 +777,7 @@ function drawChar(body, arm, x, y, angle, phase, moving, opts = {}) {
 function drawVision() {
   const r = G.ref;
   const col = r.state === "stare" ? "255,70,70" : r.state === "away" ? "255,255,255" : "255,225,80";
-  const a = r.state === "away" ? 0.10 : 0.22;
+  const a = r.state === "away" ? 0.16 : 0.24;
   ctx.save();
   ctx.translate(r.x, r.y);
   ctx.rotate(r.angle);
@@ -786,6 +786,11 @@ function drawVision() {
   g.addColorStop(1, "rgba(" + col + ",0)");
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, VISION_RANGE, -VISION_HALF, VISION_HALF); ctx.closePath(); ctx.fill();
+  // faint edges so the limits of his view read clearly
+  ctx.strokeStyle = "rgba(" + col + "," + (a * 1.4) + ")"; ctx.lineWidth = 1;
+  for (const e of [-VISION_HALF, VISION_HALF]) {
+    ctx.beginPath(); ctx.moveTo(Math.cos(e) * 14, Math.sin(e) * 14); ctx.lineTo(Math.cos(e) * VISION_RANGE * 0.7, Math.sin(e) * VISION_RANGE * 0.7); ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -797,9 +802,11 @@ function drawRefLabel() {
   ctx.font = (r.state === "warn" ? 16 : 8) + "px KFuture, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "bottom";
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.6)";
-  ctx.strokeText(text, r.x, r.y - 20);
+  const half = ctx.measureText(text).width / 2 + 4;
+  const x = clamp(r.x, half, W - half), y = Math.max(r.y - 20, 22);
+  ctx.strokeText(text, x, y);
   ctx.fillStyle = r.state === "stare" ? "#ff8080" : "#fff";
-  ctx.fillText(text, r.x, r.y - 20);
+  ctx.fillText(text, x, y);
 }
 
 function drawCardPunch(r) {
