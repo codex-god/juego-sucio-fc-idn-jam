@@ -283,14 +283,24 @@ function newMatch(mode = "play") {
 
 function minute() { return G.clock / SEC_PER_MIN; }
 
-// pizzicato phrases strung together as a sneaky bed; faster while the referee looks away
-let musicTimer = 0;
+// pizzicato phrases chained in a fixed order on a steady bar, scheduled ahead on the audio clock;
+// while the referee looks away a quick high pizzicato layer sneaks in on the off-beat
+const BED = ["pizzi_01", "pizzi_04", "pizzi_02", "pizzi_05", "pizzi_10", "pizzi_11", "pizzi_12", "pizzi_04",
+  "pizzi_13", "pizzi_14", "pizzi_15", "pizzi_05"];
+const LAYER = ["pizzi_04", "pizzi_05"];
+const music = { next: 0, i: 0 };
 function updateMusic(dt) {
-  musicTimer -= dt;
-  if (musicTimer > 0) return;
-  const away = G.ref.state === "away";
-  sfx(pick(MUSIC_NAMES.filter(n => n.startsWith("pizzi"))), away ? 0.32 : 0.24, away ? 1.12 : 1);
-  musicTimer = away ? 1.05 : 1.55;
+  const ac = AUDIO.ctx;
+  if (ac && AUDIO.ready) {
+    const now = ac.currentTime, bar = minute() >= 80 ? 1.0 : 1.2;
+    if (music.next < now) music.next = now + 0.05;
+    while (music.next < now + 0.3) {
+      const at = music.next - now;
+      sfx(BED[music.i % BED.length], 0.26, 1, at);
+      if (G.ref.state === "away") sfx(LAYER[music.i % 2], 0.13, 1.5, at + bar / 2);
+      music.next += bar; music.i++;
+    }
+  }
   if (!G.hurry && minute() >= 80) { G.hurry = true; sfx("vo_hurry_up", 0.8); radio("late"); }
   if (!G.half && minute() >= 45) { G.half = true; whistle(2); radio("half"); }
   if (!G.added && minute() >= 90) { G.added = true; radio("stoppage"); }
@@ -927,7 +937,7 @@ function startMatch() {
   sfx("click", 0.7);
   newMatch("play");
   for (const k in pressed) pressed[k] = false;
-  musicTimer = 1.2;
+  music.i = 0; music.next = AUDIO.ctx ? AUDIO.ctx.currentTime + 1.2 : 0;
   setTimeout(() => { sfx("kickoff", 0.7); whistle(1); sfx("vo_go", 0.9, 1, 0.25); }, AUDIO.ready ? 0 : 400);
   $("ticker-label").textContent = RADIO[LANG].label;
   radio("kickoff");
