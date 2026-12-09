@@ -101,7 +101,7 @@ const STR = {
     stare: "¡Te estoy mirando!", yellow: "¡Tarjeta amarilla!", redCard: "¡ROJA! Expulsado",
     clean: "¡Entrada limpia!", whiff: "¡Al aire!", shot: "¡Remate!", save: "¡Atajada!",
     goal: "¡GOL!", goalThem: "Gol del rival", miss1: "Atajó el arquero rival", miss2: "¡Afuera por poco!", miss3: "¡En el palo!",
-    nothing: "...",
+    nothing: "...", soundOn: "SONIDO: SÍ", soundOff: "SONIDO: NO",
   },
   en: {
     tagline: "Don't let the referee see you!",
@@ -120,11 +120,52 @@ const STR = {
     stare: "I'm watching you!", yellow: "Yellow card!", redCard: "RED! Sent off",
     clean: "Clean tackle!", whiff: "Missed!", shot: "Shot!", save: "Saved!",
     goal: "GOAL!", goalThem: "Rival goal", miss1: "Their keeper saves", miss2: "Just wide!", miss3: "Off the post!",
-    nothing: "...",
+    nothing: "...", soundOn: "SOUND: ON", soundOff: "SOUND: OFF",
   },
 };
 let LANG = "es";
 const t = k => (STR[LANG][k] !== undefined ? STR[LANG][k] : k);
+
+// ---------- audio (all Kenney: Music Jingles, Impact, RPG, Interface, Voiceover) ----------
+const SFX_NAMES = ["kick", "kick2", "thud", "thud2", "tackle", "step1", "step2", "post", "cloth1", "cloth2",
+  "whistle", "question", "relief", "tick", "click", "toggle", "whiff", "error",
+  "vo_ready", "vo_set", "vo_go", "vo_you_win", "vo_you_lose", "vo_game_over", "vo_hurry_up", "vo_time_over", "vo_its_a_tie", "vo_wrong", "vo_correct"];
+const MUSIC_NAMES = ["pizzi_01", "pizzi_02", "pizzi_03", "pizzi_04", "pizzi_05", "pizzi_07", "pizzi_10", "pizzi_11",
+  "pizzi_12", "pizzi_13", "pizzi_14", "pizzi_15", "goal", "goal_against", "card", "red", "win", "lose", "kickoff"];
+const AUDIO = {
+  ctx: null, master: null, buf: {}, muted: false, ready: false,
+  unlock() {
+    if (this.ctx) { if (this.ctx.state === "suspended") this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.9;
+    this.master.connect(this.ctx.destination);
+    const load = (dir, n) => fetch("assets/" + dir + "/" + n + ".ogg")
+      .then(r => r.arrayBuffer())
+      .then(a => new Promise((res, rej) => this.ctx.decodeAudioData(a, res, rej)))
+      .then(b => { this.buf[n] = b; })
+      .catch(() => {});
+    Promise.all([...SFX_NAMES.map(n => load("sfx", n)), ...MUSIC_NAMES.map(n => load("music", n))]).then(() => { this.ready = true; });
+  },
+  play(name, vol = 1, rate = 1, delay = 0) {
+    if (!this.ctx || !this.buf[name]) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.buf[name];
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g); g.connect(this.master);
+    src.start(this.ctx.currentTime + delay);
+  },
+  setMuted(m) {
+    this.muted = m;
+    if (this.master) this.master.gain.value = m ? 0 : 0.9;
+  },
+};
+const sfx = (...a) => AUDIO.play(...a);
+const whistle = (n = 2) => { for (let i = 0; i < n; i++) sfx("whistle", 0.8, 1.15, i * 0.16); };
 
 // ---------- helpers ----------
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -172,6 +213,17 @@ function newMatch(mode = "play") {
 }
 
 function minute() { return G.clock / SEC_PER_MIN; }
+
+// pizzicato phrases strung together as a sneaky bed; faster while the referee looks away
+let musicTimer = 0;
+function updateMusic(dt) {
+  musicTimer -= dt;
+  if (musicTimer > 0) return;
+  const away = G.ref.state === "away";
+  sfx(pick(MUSIC_NAMES.filter(n => n.startsWith("pizzi"))), away ? 0.32 : 0.24, away ? 1.12 : 1);
+  musicTimer = away ? 1.05 : 1.55;
+  if (!G.hurry && minute() >= 80) { G.hurry = true; sfx("vo_hurry_up", 0.8); }
+}
 
 // ---------- strikers ----------
 function spawnStriker() {
@@ -238,6 +290,7 @@ function shoot(s) {
   const dx = PITCH.goalX - 6 - b.x, dy = ty - b.y, d = Math.hypot(dx, dy);
   b.vx = dx / d * 270; b.vy = dy / d * 270;
   b.shot = { saved: Math.random() < SHOOT_SAVE_CHANCE, targetY: ty };
+  sfx("kick2", 0.9);
   s.state = "leave";
   pop(s.x, s.y - 20, t("shot"), "#fff");
 }
@@ -275,7 +328,7 @@ function updateRef(dt) {
     }
   } else if (r.state === "away") {
     r.angle = turnToward(r.angle, r.awayAngle, 5 * dt);
-    if (r.timer <= 0) { r.state = "warn"; r.timer = m >= 60 ? 0.35 : 0.5; }
+    if (r.timer <= 0) { r.state = "warn"; r.timer = m >= 60 ? 0.35 : 0.5; sfx("question", 0.55); }
   } else if (r.state === "warn") {
     r.angle = r.awayAngle + Math.sin(r.timer * 40) * 0.08;
     if (r.timer <= 0) { r.state = "watch"; r.timer = rand(2.0, 3.4); r.label = ""; }
@@ -316,6 +369,8 @@ function dirtyPlay() {
   if (!s) { pop(p.x, p.y - 22, t("nothing"), "#ddd"); return; }
   const foul = pick(FOULS);
   G.fouls++;
+  if (foul.id === "shirt") { sfx(pick(["cloth1", "cloth2"]), 1); sfx("thud2", 0.5, 1, 0.12); }
+  else sfx(foul.id === "elbow" ? "thud" : "thud2", 1);
   s.state = "down"; s.timer = 1.1; s.fallAngle = s.angle + (Math.random() < 0.5 ? 1.4 : -1.4);
   resolveFoul(s, foul);
 }
@@ -330,10 +385,12 @@ function resolveFoul(s, foul) {
     const b = G.ball; b.owner = null; b.vx = b.vy = 0;
     if (G.yellows >= 2) {
       showCard("card_red");
+      whistle(3); sfx("red", 0.8, 1, 0.3); sfx("vo_game_over", 0.9, 1, 0.9);
       pop(W / 2, 110, t("redCard"), "#ff5050", 2.6);
       G.endReason = "red";
     } else {
       showCard("card_yellow");
+      whistle(2); sfx("card", 0.8, 1, 0.3);
       pop(W / 2, 110, t("yellow"), "#ffe066", 2.2);
     }
     return;
@@ -341,7 +398,8 @@ function resolveFoul(s, foul) {
   pop(s.x, s.y - 24, t("foul_" + foul.id), "#ffe066");
   G.suspicion += seen === "corner" ? 45 : 14;
   if (G.suspicion >= 100) {
-    G.ref.state = "stare"; G.ref.timer = 3; G.ref.label = t("stare");
+    G.ref.state = "stare"; G.ref.timer = 3;
+    sfx("error", 0.7); G.ref.label = t("stare");
     G.suspicion = 100;
   }
   winBall(false);
@@ -364,11 +422,13 @@ function cleanTackle() {
     G.cleanTackles++;
     s.state = "stagger"; s.timer = 0.5; s.vx = Math.cos(s.angle) * -30; s.vy = Math.sin(s.angle) * -30;
     pop(p.x, p.y - 24, t("clean"), "#9cf");
+    sfx("tackle", 1); sfx("vo_correct", 0.45, 1, 0.15);
     winBall(true);
   } else {
     p.stumble = 0.6;
     p.vx = Math.cos(p.angle) * 120; p.vy = Math.sin(p.angle) * 120;
     pop(p.x, p.y - 22, t("whiff"), "#fbb");
+    sfx("whiff", 0.7);
   }
 }
 
@@ -378,6 +438,7 @@ function winBall(clean) {
   b.x = G.player.x + 8; b.y = G.player.y;
   const a = Math.atan2(rand(-60, 60), 300);
   b.vx = Math.cos(a) * 330; b.vy = Math.sin(a) * 330;
+  sfx("kick", 1);
   G.counterTimer = 1.6; G.counterClean = clean;
 }
 
@@ -386,8 +447,10 @@ function resolveCounter() {
   if (Math.random() < chance) {
     G.us++;
     pop(W / 2, 90, t("goal"), "#ffe066", 3);
+    sfx("goal", 0.75);
   } else {
     pop(W / 2, 90, t(pick(["miss1", "miss2", "miss3"])), "#fff", 1.4);
+    sfx("post", 0.6);
   }
   const b = G.ball;
   b.counter = false; b.vx = b.vy = 0; b.x = 700; b.y = 180;
@@ -416,6 +479,7 @@ function updateBall(dt) {
       b.shot = null;
       b.vx = rand(120, 180); b.vy = (b.y < 180 ? -1 : 1) * rand(120, 180);
       pop(k.x + 20, k.y - 20, t("save"), "#9f9");
+      sfx("tackle", 0.9, 1.2);
       return;
     }
     if (b.x <= PITCH.goalX - 4) {
@@ -423,6 +487,7 @@ function updateBall(dt) {
       G.them++;
       b.vx *= 0.1; b.vy *= 0.1;
       pop(W / 2, 90, t("goalThem"), "#ff8080", 2);
+      sfx("goal_against", 0.7); whistle(1);
       setTimeout(() => { if (G) { b.x = 700; b.y = 180; b.vx = b.vy = 0; } }, 900);
     }
     return;
@@ -461,6 +526,8 @@ function updatePlayer(dt) {
       p.x += mx * 105 * dt; p.y += my * 105 * dt;
       p.angle = turnToward(p.angle, Math.atan2(my, mx), 12 * dt);
       p.phase += dt * 12;
+      p.stepT = (p.stepT || 0) - dt;
+      if (p.stepT <= 0) { p.stepT = 0.27; sfx(p.stepAlt ? "step1" : "step2", 0.18); p.stepAlt = !p.stepAlt; }
     }
   }
   p.x = clamp(p.x, PITCH.goalX + 12, PITCH.halfX - 10);
@@ -485,6 +552,7 @@ function update(dt) {
     return;
   }
   G.clock += dt;
+  updateMusic(dt);
   if (G.tutorial > 0) { G.tutorial -= dt; if (G.tutorial <= 0) $("tutorial").classList.add("hidden"); }
   const m = minute();
   updatePlayer(dt);
@@ -609,10 +677,15 @@ function applyLang() {
   document.documentElement.lang = LANG;
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
   $("lang").textContent = t("lang");
+  setMute(AUDIO.muted);
 }
 
 function startMatch() {
+  AUDIO.unlock();
+  sfx("click", 0.7);
   newMatch("play");
+  musicTimer = 1.2;
+  setTimeout(() => { sfx("kickoff", 0.7); whistle(1); sfx("vo_go", 0.9, 1, 0.25); }, AUDIO.ready ? 0 : 400);
   G.tutorial = 9;
   $("title").classList.add("hidden");
   $("end").classList.add("hidden");
@@ -633,6 +706,10 @@ function endMatch() {
   G.mode = "end";
   const res = G.endReason === "red" ? "red" : G.us > G.them ? "win" : G.us < G.them ? "lose" : "draw";
   G.result = res;
+  if (res !== "red") { whistle(3); sfx("vo_time_over", 0.8, 1, 0.6); }
+  if (res === "win") { sfx("win", 0.8, 1, 1.4); sfx("vo_you_win", 0.9, 1, 2.6); }
+  else if (res === "lose") { sfx("lose", 0.8, 1, 1.4); sfx("vo_you_lose", 0.9, 1, 2.6); }
+  else if (res === "draw") sfx("vo_its_a_tie", 0.9, 1, 1.6);
   $("tutorial").classList.add("hidden");
   $("end-title").textContent = t(res);
   $("end-score").textContent = "JSFC " + G.us + " - " + G.them + " " + t("rivals");
@@ -654,11 +731,24 @@ function updateHud() {
   if ($("cards").dataset.html !== html) { $("cards").innerHTML = html; $("cards").dataset.html = html; }
 }
 
+function setMute(m) {
+  AUDIO.setMuted(m);
+  for (const b of document.querySelectorAll(".mute")) {
+    b.textContent = t(m ? "soundOff" : "soundOn");
+    b.classList.toggle("off", m);
+  }
+}
+for (const b of document.querySelectorAll(".mute")) b.addEventListener("click", e => {
+  AUDIO.unlock(); setMute(!AUDIO.muted); sfx("toggle", 0.7); e.currentTarget.blur();
+});
+window.addEventListener("pointerdown", () => AUDIO.unlock(), { once: true });
+
 $("play").addEventListener("click", startMatch);
 $("again").addEventListener("click", startMatch);
 $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; applyLang(); });
 window.addEventListener("keydown", e => {
   if (!G) return;
+  if (e.key.toLowerCase() === "m") { AUDIO.unlock(); setMute(!AUDIO.muted); return; }
   if (G.mode === "title" && e.key === "Enter") startMatch();
   else if (G.mode === "end" && (e.key === "Enter" || e.key.toLowerCase() === "r") && !$("end").classList.contains("hidden")) startMatch();
 });

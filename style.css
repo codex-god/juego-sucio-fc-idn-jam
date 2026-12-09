@@ -76,3 +76,5 @@ button.small {
 #end-stats { margin: 0 auto 16px; font-size: 17px; border-collapse: collapse; }
 #end-stats td { padding: 2px 10px; text-align: left; }
 #end-stats td + td { text-align: right; font-family: "KFuture", sans-serif; color: #ffe066; }
+#hud-right button.small { margin-top: 0; }
+button.mute.off { opacity: 0.6; text-decoration: line-through; }
