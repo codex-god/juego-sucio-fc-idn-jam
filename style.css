@@ -85,3 +85,10 @@ button.mute.off { opacity: 0.6; text-decoration: line-through; }
 #ticker b { font-family: "KFuture", sans-serif; font-size: 11px; color: #14301f; background: #ffe066; border-radius: 4px; padding: 2px 6px; margin-right: 6px; }
 #ticker.flash { animation: tick-in 0.25s ease-out; }
 @keyframes tick-in { from { transform: translateX(-50%) translateY(14px); opacity: 0; } to { transform: translateX(-50%) translateY(0); opacity: 1; } }
+#touch { position: absolute; right: 24px; bottom: 70px; display: flex; gap: 14px; }
+#touch button {
+  width: 92px; height: 92px; border-radius: 50%; border: 3px solid #fff; font-size: 15px;
+  background: rgba(10, 40, 24, 0.6); color: #fff; touch-action: none;
+}
+#touch #t-foul { background: rgba(255, 224, 102, 0.85); color: #14301f; }
+#stage { touch-action: none; }

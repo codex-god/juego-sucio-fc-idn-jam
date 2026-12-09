@@ -88,7 +88,7 @@ const STR = {
     tagline: "¡Que no te vea el árbitro!",
     pitchLine: "Eres el último defensa del barrio y los delanteros rivales vienen de a uno. Bótalos cuando el árbitro mire para otro lado... o juega limpio, si te atreves.",
     ctrlMove: "moverse", ctrlFoul: "jugada sucia (tirón, zancadilla)", ctrlClean: "entrada limpia (solo de frente)",
-    keySpace: "ESPACIO", play: "JUGAR", lang: "ENGLISH",
+    keySpace: "ESPACIO", play: "JUGAR", tFoul: "FALTA", tClean: "LIMPIA", lang: "ENGLISH",
     tutFoul: "falta (si no te ve el árbitro)", tutClean: "entrada limpia (de frente)", tutCards: "y te vas a las duchas",
     suspicion: "Sospecha", rivals: "RIVAL",
     rankLabel: "Tu título", again: "REVANCHA", againHint: "o presiona Enter",
@@ -108,7 +108,7 @@ const STR = {
     tagline: "Don't let the referee see you!",
     pitchLine: "You are the last defender on the block and rival strikers come at you one by one. Knock them down while the referee looks away... or play clean, if you dare.",
     ctrlMove: "move", ctrlFoul: "dirty play (shirt pull, trip)", ctrlClean: "clean tackle (only face on)",
-    keySpace: "SPACE", play: "PLAY", lang: "ESPAÑOL",
+    keySpace: "SPACE", play: "PLAY", tFoul: "FOUL", tClean: "CLEAN", lang: "ESPAÑOL",
     tutFoul: "foul (if the referee isn't looking)", tutClean: "clean tackle (face on)", tutCards: "and you're off",
     suspicion: "Suspicion", rivals: "RIVALS",
     rankLabel: "Your title", again: "REMATCH", againHint: "or press Enter",
@@ -228,6 +228,26 @@ window.addEventListener("keydown", e => {
   if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(k)) e.preventDefault();
 });
 window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+// touch: drag anywhere on the left side to move, two buttons on the right
+const touch = { id: null, sx: 0, sy: 0, dx: 0, dy: 0 };
+function setupTouch() {
+  const pad = document.getElementById("touch");
+  if (!window.matchMedia("(pointer: coarse)").matches) return;
+  pad.classList.remove("hidden");
+  const stage = document.getElementById("stage");
+  stage.addEventListener("touchstart", e => {
+    for (const t0 of e.changedTouches) {
+      if (touch.id === null && t0.clientX < window.innerWidth * 0.6) { touch.id = t0.identifier; touch.sx = t0.clientX; touch.sy = t0.clientY; touch.dx = touch.dy = 0; }
+    }
+  }, { passive: true });
+  stage.addEventListener("touchmove", e => {
+    for (const t0 of e.changedTouches) if (t0.identifier === touch.id) { touch.dx = t0.clientX - touch.sx; touch.dy = t0.clientY - touch.sy; }
+  }, { passive: true });
+  const end = e => { for (const t0 of e.changedTouches) if (t0.identifier === touch.id) { touch.id = null; touch.dx = touch.dy = 0; } };
+  stage.addEventListener("touchend", end); stage.addEventListener("touchcancel", end);
+  const bind = (id, key) => document.getElementById(id).addEventListener("touchstart", e => { e.preventDefault(); e.stopPropagation(); pressed[key] = true; AUDIO.unlock(); }, { passive: false });
+  bind("t-foul", " "); bind("t-clean", "shift");
+}
 const takePress = (...ks) => { let hit = false; for (const k of ks) if (pressed[k]) { hit = true; pressed[k] = false; } return hit; };
 
 // ---------- match rules ----------
@@ -667,6 +687,7 @@ function updatePlayer(dt) {
     if (keys["arrowright"] || keys["d"]) mx += 1;
     if (keys["arrowup"] || keys["w"]) my -= 1;
     if (keys["arrowdown"] || keys["s"]) my += 1;
+    if (touch.id !== null && Math.hypot(touch.dx, touch.dy) > 12) { mx = touch.dx; my = touch.dy; }
     const m = Math.hypot(mx, my);
     if (m > 0) {
       mx /= m; my /= m;
@@ -982,6 +1003,7 @@ Promise.all([loadImages(), document.fonts.load("12px KFuture"), document.fonts.l
   tintedDust = tint(IMG.dust, "#8a6a3a");
   tintedStar = tint(IMG.star, "#ffe066");
   applyLang();
+  setupTouch();
   newMatch("title");
   requestAnimationFrame(frame);
 }).catch(err => console.error(err));
