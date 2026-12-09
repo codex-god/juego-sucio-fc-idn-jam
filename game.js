@@ -101,7 +101,7 @@ const STR = {
     stare: "¡Te estoy mirando!", yellow: "¡Tarjeta amarilla!", redCard: "¡ROJA! Expulsado",
     clean: "¡Entrada limpia!", whiff: "¡Al aire!", shot: "¡Remate!", save: "¡Atajada!",
     goal: "¡GOL!", goalThem: "Gol del rival", miss1: "Atajó el arquero rival", miss2: "¡Afuera por poco!", miss3: "¡En el palo!",
-    didHeSee: "¿¡LO VIO!?", didntSee: "¡No vio nada!",
+    didHeSee: "¿¡LO VIO!?", peek: "¡Mirada rápida!", didntSee: "¡No vio nada!",
     nothing: "...", soundOn: "SONIDO: SÍ", soundOff: "SONIDO: NO",
   },
   en: {
@@ -121,7 +121,7 @@ const STR = {
     stare: "I'm watching you!", yellow: "Yellow card!", redCard: "RED! Sent off",
     clean: "Clean tackle!", whiff: "Missed!", shot: "Shot!", save: "Saved!",
     goal: "GOAL!", goalThem: "Rival goal", miss1: "Their keeper saves", miss2: "Just wide!", miss3: "Off the post!",
-    didHeSee: "DID HE SEE IT?!", didntSee: "He saw nothing!",
+    didHeSee: "DID HE SEE IT?!", peek: "Quick look!", didntSee: "He saw nothing!",
     nothing: "...", soundOn: "SOUND: ON", soundOff: "SOUND: OFF",
   },
 };
@@ -281,6 +281,7 @@ function spawnStriker() {
     body: "striker_body_" + n, arm: n % 2 ? "striker_arm_1" : "striker_arm_2",
     speed: (m >= 45 ? 55 : 44) + rand(-3, 5) + (m >= 80 ? 6 : 0),
     weave: rand(0, 6.28), shootX: rand(128, 150), state: "carry", timer: 0, vx: 0, vy: 0,
+    dodge: 0, dodgeCd: 0, dodgeSide: 1,
   };
   G.strikers.push(s);
   if (!G.ball.owner && !G.ball.shot && !G.ball.counter) { G.ball.owner = s; }
@@ -302,16 +303,23 @@ function updateStriker(s, dt) {
     let dx = goal.x - s.x, dy = ty - s.y;
     const d = Math.hypot(dx, dy) || 1;
     dx /= d; dy /= d;
-    // sidestep the defender when he is right in front
+    // a defender standing in the way gets a quick feint; then the move needs a moment to recharge
     const p = G.player;
     const px = p.x - s.x, py = p.y - s.y, pd = Math.hypot(px, py);
-    if (pd < 46 && px * dx + py * dy > 0) {
-      const side = (px * dy - py * dx) > 0 ? 1 : -1;
-      const push = (46 - pd) / 46 * (minute() >= 45 ? 1.3 : 1.0);
-      dx += -dy * side * push * 1.2; dy += dx * side * push * 1.2;
+    s.dodge -= dt; s.dodgeCd -= dt;
+    if (G.ball.owner === s && pd < 34 && px * dx + py * dy > 0 && s.dodgeCd <= 0) {
+      s.dodge = 0.4; s.dodgeCd = minute() >= 45 ? 1.1 : 1.5;
+      s.dodgeSide = (px * dy - py * dx) > 0 ? 1 : -1;
+      if (s.y < 60) s.dodgeSide = -Math.sign(-dx) || 1;
+    }
+    let sp = s.speed;
+    if (s.dodge > 0) {
+      const fx = dx, fy = dy;
+      dx = fx * 0.45 + fy * s.dodgeSide * 1.5; dy = fy * 0.45 - fx * s.dodgeSide * 1.5;
+      sp *= 1.7;
     }
     const n2 = Math.hypot(dx, dy) || 1;
-    s.vx = dx / n2 * s.speed; s.vy = dy / n2 * s.speed;
+    s.vx = dx / n2 * sp; s.vy = dy / n2 * sp;
     s.x += s.vx * dt; s.y += s.vy * dt;
     s.y = clamp(s.y, PITCH.top + 14, PITCH.bottom - 14);
     s.angle = turnToward(s.angle, Math.atan2(s.vy, s.vx), 8 * dt);
@@ -372,10 +380,14 @@ function updateRef(dt) {
       r.timer = rand(1.7, 3.0) * (m >= 60 ? 0.8 : 1);
       r.awayAngle = toBall + Math.PI + rand(-0.9, 0.9);
       r.label = t(pick(DISTRACTIONS));
+      const peekChance = (m >= 30 ? 0.2 : 0) + (G.suspicion >= 50 ? 0.3 : 0);
+      r.peek = Math.random() < peekChance ? r.timer - rand(0.6, 1.0) : 0;
     }
   } else if (r.state === "away") {
     r.angle = turnToward(r.angle, r.awayAngle, 5 * dt);
     if (r.timer <= 0) { r.state = "warn"; r.timer = m >= 60 ? 0.35 : 0.5; sfx("question", 0.55); }
+    // a suspicious referee sometimes snaps back with no warning at all
+    else if (r.peek && r.timer < r.peek) { r.state = "watch"; r.timer = rand(1.6, 2.6); r.label = ""; r.peek = 0; pop(r.x, r.y - 30, t("peek"), "#ff8080"); sfx("question", 0.7, 1.3); }
   } else if (r.state === "warn") {
     r.angle = r.awayAngle + Math.sin(r.timer * 40) * 0.08;
     if (r.timer <= 0) { r.state = "watch"; r.timer = rand(2.0, 3.4); r.label = ""; }
@@ -383,7 +395,7 @@ function updateRef(dt) {
     r.angle = turnToward(r.angle, Math.atan2(G.player.y - r.y, G.player.x - r.x), 8 * dt);
     if (r.timer <= 0) { r.state = "watch"; r.timer = rand(1.5, 2.5); r.label = ""; G.suspicion = 35; }
   }
-  G.suspicion = Math.max(0, G.suspicion - 4 * dt);
+  G.suspicion = Math.max(0, G.suspicion - 2.5 * dt);
 }
 
 function showCard(type) {
@@ -522,7 +534,8 @@ function resolveFoul(s, foul) {
   pop(s.x, s.y - 24, t("foul_" + foul.id), "#ffe066");
   stars(s.x, s.y);
   radio("unseen");
-  G.suspicion += seen === "corner" ? 45 : 14;
+  // he may not see it, but he can hear it when it happens close by
+  G.suspicion += seen === "corner" ? 50 : dist(G.ref, s) < 130 ? 38 : 22;
   if (G.suspicion >= 100) {
     G.ref.state = "stare"; G.ref.timer = 3;
     sfx("error", 0.7);
@@ -536,14 +549,14 @@ function cleanTackle() {
   const p = G.player;
   if (p.cooldown > 0 || p.stumble > 0) return;
   p.cooldown = 0.45;
-  const s = nearestCarrier(26);
+  const s = nearestCarrier(25);
   let ok = false;
   if (s && G.ball.owner === s) {
     const toBall = Math.atan2(G.ball.y - p.y, G.ball.x - p.x);
     const facing = Math.abs(angDiff(p.angle, toBall)) < 1.0;
     // must be in front of the striker: he is running at you
     const inFront = (p.x - s.x) * Math.cos(s.angle) + (p.y - s.y) * Math.sin(s.angle) > 0;
-    ok = facing && inFront;
+    ok = facing && inFront && s.dodge <= 0;
   }
   if (ok) {
     G.cleanTackles++;
@@ -573,7 +586,7 @@ function winBall(clean) {
 }
 
 function resolveCounter() {
-  const chance = G.counterClean ? 0.45 : 0.3;
+  const chance = G.counterClean ? 0.32 : 0.22;
   if (Math.random() < chance) {
     G.us++;
     popScreen(W / 2, 90, t("goal"), "#ffe066", 3);
@@ -659,11 +672,15 @@ function updatePlayer(dt) {
       mx /= m; my /= m;
       p.x += mx * 105 * dt; p.y += my * 105 * dt;
       p.angle = turnToward(p.angle, Math.atan2(my, mx), 12 * dt);
+      p.moving = true;
       p.phase += dt * 12;
       p.stepT = (p.stepT || 0) - dt;
       if (p.stepT <= 0) { p.stepT = 0.27; sfx(p.stepAlt ? "step1" : "step2", 0.18); p.stepAlt = !p.stepAlt; }
     }
   }
+  // jockey: square up to a nearby ball carrier, like a real defender backing off
+  const near = nearestCarrier(60);
+  if (near && G.ball.owner === near && p.stumble <= 0) p.angle = turnToward(p.angle, Math.atan2(G.ball.y - p.y, G.ball.x - p.x), 14 * dt);
   p.x = clamp(p.x, PITCH.goalX + 12, PITCH.halfX - 10);
   p.y = clamp(p.y, PITCH.top + 12, PITCH.bottom - 12);
   if (takePress(" ")) dirtyPlay();
