@@ -171,8 +171,8 @@ const t = k => (STR[LANG][k] !== undefined ? STR[LANG][k] : k);
 
 // ---------- audio (all Kenney: Music Jingles, Impact, RPG, Interface, Voiceover) ----------
 const SFX_NAMES = ["kick", "kick2", "thud", "thud2", "tackle", "step1", "step2", "post", "cloth1", "cloth2",
-  "whistle", "question", "relief", "tick", "click", "toggle", "whiff", "error",
-  "vo_ready", "vo_set", "vo_go", "vo_you_win", "vo_you_lose", "vo_game_over", "vo_hurry_up", "vo_time_over", "vo_its_a_tie", "vo_wrong", "vo_correct"];
+  "whistle", "question", "relief", "click", "toggle", "whiff", "error",
+  "vo_go", "vo_you_win", "vo_you_lose", "vo_game_over", "vo_hurry_up", "vo_time_over", "vo_its_a_tie", "vo_correct"];
 const MUSIC_NAMES = ["pizzi_01", "pizzi_02", "pizzi_03", "pizzi_04", "pizzi_05", "pizzi_07", "pizzi_10", "pizzi_11",
   "pizzi_12", "pizzi_13", "pizzi_14", "pizzi_15", "goal", "goal_against", "card", "red", "win", "lose", "kickoff"];
 const AUDIO = {
@@ -884,6 +884,7 @@ function startMatch() {
   AUDIO.unlock();
   sfx("click", 0.7);
   newMatch("play");
+  for (const k in pressed) pressed[k] = false;
   musicTimer = 1.2;
   setTimeout(() => { sfx("kickoff", 0.7); whistle(1); sfx("vo_go", 0.9, 1, 0.25); }, AUDIO.ready ? 0 : 400);
   $("ticker-label").textContent = RADIO[LANG].label;
@@ -953,7 +954,7 @@ $("lang").addEventListener("click", () => { LANG = LANG === "es" ? "en" : "es"; 
 window.addEventListener("keydown", e => {
   if (!G) return;
   if (e.key.toLowerCase() === "m") { AUDIO.unlock(); setMute(!AUDIO.muted); return; }
-  if (G.mode === "title" && e.key === "Enter") startMatch();
+  if (G.mode === "title" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); startMatch(); }
   else if (G.mode === "end" && (e.key === "Enter" || e.key.toLowerCase() === "r") && !$("end").classList.contains("hidden")) startMatch();
 });
 
