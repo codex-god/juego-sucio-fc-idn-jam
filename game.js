@@ -125,6 +125,47 @@ const STR = {
     nothing: "...", soundOn: "SOUND: ON", soundOff: "SOUND: OFF",
   },
 };
+// radio commentary lines, picked at random per event
+const RADIO = {
+  es: {
+    label: "RADIO BARRIO",
+    kickoff: ["¡Rueda la pelota en la cancha del barrio!", "¡Empieza el clásico de Arica!", "Pitazo inicial... ¡y ojo con el defensa!"],
+    unseen: ["¡Qué patudo! Y el árbitro ni se enteró.", "¡El árbitro estaba mirando las nubes!", "¡Bien pillo el defensa!", "¡Al suelo! Y aquí no ha pasado nada.", "¡Ni el VAR lo habría visto!"],
+    seen: ["¡Te cacharon!", "¡Tarjetazo! El juez no perdona.", "¡Lo pilló el árbitro con las manos en la masa!"],
+    stare: ["El árbitro ya sospecha... ¡cuidado!", "El juez no le saca los ojos de encima."],
+    clean: ["¡Entrada limpia, de manual!", "¡Así se defiende, sin trampa!", "¡Carrerón y quite perfecto!"],
+    whiff: ["¡Al aire! Eso fue un baile, no una entrada.", "¡Se pasó de largo el defensa!"],
+    goalUs: ["¡GOOOL del barrio! ¡Contragolpe letal!", "¡Golazo! La galería se viene abajo."],
+    goalThem: ["Gol del rival... hay que ponerse más pillo.", "¡Nos marcaron! Despierta, defensa."],
+    half: ["¡Segundo tiempo! Los delanteros vienen con todo."],
+    late: ["¡Últimos minutos! Ahora vienen de a dos."],
+    stoppage: ["¡Tres minutos de descuento!"],
+  },
+  en: {
+    label: "BLOCK RADIO",
+    kickoff: ["The ball is rolling on the neighbourhood pitch!", "Kick-off in the big local derby!", "And we're off... keep an eye on that defender!"],
+    unseen: ["The cheek of it! And the referee missed it.", "The referee was watching the clouds!", "Sneaky defending!", "Down he goes! And nothing to see here.", "Not even VAR would have caught that!"],
+    seen: ["Caught red-handed!", "Card! The referee shows no mercy.", "The referee saw every bit of that!"],
+    stare: ["The referee is getting suspicious... careful!", "The referee won't take his eyes off him."],
+    clean: ["Textbook clean tackle!", "That's how you defend, no tricks!", "Great run and a perfect tackle!"],
+    whiff: ["Missed! That was a dance, not a tackle.", "The defender slid right past!"],
+    goalUs: ["GOOOAL for the block! Lethal counter!", "What a goal! The stand goes wild."],
+    goalThem: ["Rival goal... you need to be sneakier.", "They scored! Wake up, defence."],
+    half: ["Second half! The strikers are coming hard."],
+    late: ["Final minutes! Now they come in pairs."],
+    stoppage: ["Three minutes of stoppage time!"],
+  },
+};
+let radioTimer = 0;
+function radio(kind) {
+  const el = document.getElementById("ticker-text");
+  if (!el) return;
+  el.textContent = pick(RADIO[LANG][kind]);
+  const box = document.getElementById("ticker");
+  box.classList.remove("hidden", "flash"); void box.offsetWidth; box.classList.add("flash");
+  radioTimer = 4.5;
+}
+
 let LANG = "es";
 const t = k => (STR[LANG][k] !== undefined ? STR[LANG][k] : k);
 
@@ -226,7 +267,9 @@ function updateMusic(dt) {
   const away = G.ref.state === "away";
   sfx(pick(MUSIC_NAMES.filter(n => n.startsWith("pizzi"))), away ? 0.32 : 0.24, away ? 1.12 : 1);
   musicTimer = away ? 1.05 : 1.55;
-  if (!G.hurry && minute() >= 80) { G.hurry = true; sfx("vo_hurry_up", 0.8); }
+  if (!G.hurry && minute() >= 80) { G.hurry = true; sfx("vo_hurry_up", 0.8); radio("late"); }
+  if (!G.half && minute() >= 45) { G.half = true; whistle(2); radio("half"); }
+  if (!G.added && minute() >= 90) { G.added = true; radio("stoppage"); }
 }
 
 // ---------- strikers ----------
@@ -471,16 +514,19 @@ function resolveFoul(s, foul) {
     } else {
       showCard("card_yellow");
       whistle(2); sfx("card", 0.8, 1, 0.3);
+      radio("seen");
       popScreen(W / 2, 110, t("yellow"), "#ffe066", 2.2);
     }
     return;
   }
   pop(s.x, s.y - 24, t("foul_" + foul.id), "#ffe066");
   stars(s.x, s.y);
+  radio("unseen");
   G.suspicion += seen === "corner" ? 45 : 14;
   if (G.suspicion >= 100) {
     G.ref.state = "stare"; G.ref.timer = 3;
-    sfx("error", 0.7); G.ref.label = t("stare");
+    sfx("error", 0.7);
+    radio("stare"); G.ref.label = t("stare");
     G.suspicion = 100;
   }
   winBall(false);
@@ -505,12 +551,14 @@ function cleanTackle() {
     pop(p.x, p.y - 24, t("clean"), "#9cf");
     sfx("tackle", 1); sfx("vo_correct", 0.45, 1, 0.15);
     dust(s.x, s.y, 4); G.hitstop = 0.06;
+    radio("clean");
     winBall(true);
   } else {
     p.stumble = 0.6;
     p.vx = Math.cos(p.angle) * 120; p.vy = Math.sin(p.angle) * 120;
     pop(p.x, p.y - 22, t("whiff"), "#fbb");
     sfx("whiff", 0.7);
+    radio("whiff");
   }
 }
 
@@ -531,6 +579,7 @@ function resolveCounter() {
     popScreen(W / 2, 90, t("goal"), "#ffe066", 3);
     sfx("goal", 0.75);
     G.shake = 0.35;
+    radio("goalUs");
   } else {
     popScreen(W / 2, 90, t(pick(["miss1", "miss2", "miss3"])), "#fff", 1.4);
     sfx("post", 0.6);
@@ -572,6 +621,7 @@ function updateBall(dt) {
       popScreen(W / 2, 90, t("goalThem"), "#ff8080", 2);
       sfx("goal_against", 0.7); whistle(1);
       G.shake = 0.3;
+      radio("goalThem");
       setTimeout(() => { if (G) { b.x = 700; b.y = 180; b.vx = b.vy = 0; } }, 900);
     }
     return;
@@ -819,6 +869,8 @@ function startMatch() {
   newMatch("play");
   musicTimer = 1.2;
   setTimeout(() => { sfx("kickoff", 0.7); whistle(1); sfx("vo_go", 0.9, 1, 0.25); }, AUDIO.ready ? 0 : 400);
+  $("ticker-label").textContent = RADIO[LANG].label;
+  radio("kickoff");
   G.tutorial = 9;
   $("title").classList.add("hidden");
   $("end").classList.add("hidden");
@@ -844,6 +896,7 @@ function endMatch() {
   else if (res === "lose") { sfx("lose", 0.8, 1, 1.4); sfx("vo_you_lose", 0.9, 1, 2.6); }
   else if (res === "draw") sfx("vo_its_a_tie", 0.9, 1, 1.6);
   $("tutorial").classList.add("hidden");
+  $("ticker").classList.add("hidden");
   $("end-title").textContent = t(res);
   $("end-score").textContent = "JSFC " + G.us + " - " + G.them + " " + t("rivals");
   $("end-rank").textContent = rankFor();
@@ -854,6 +907,7 @@ function endMatch() {
 
 function updateHud() {
   if (!G || G.mode === "title") return;
+  if (radioTimer > 0 && G.mode === "play") { radioTimer -= 1 / 60; if (radioTimer <= 0) $("ticker").classList.add("hidden"); }
   const m = Math.min(Math.floor(minute()), 90 + STOPPAGE);
   $("clock").textContent = m > 90 ? "90+" + (m - 90) + "'" : m + "'";
   $("score").textContent = G.us + " - " + G.them;

@@ -63,7 +63,7 @@ button.small {
 #board em { font-style: normal; min-width: 54px; text-align: right; color: #d8f5e2; }
 
 #tutorial {
-  position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%);
   background: rgba(10, 40, 24, 0.85); border: 2px solid #fff; border-radius: 10px; padding: 8px 18px; font-size: 16px;
 }
 #tutorial p { margin: 5px 0; display: flex; align-items: center; gap: 6px; }
@@ -78,3 +78,10 @@ button.small {
 #end-stats td + td { text-align: right; font-family: "KFuture", sans-serif; color: #ffe066; }
 #hud-right button.small { margin-top: 0; }
 button.mute.off { opacity: 0.6; text-decoration: line-through; }
+#ticker {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap;
+  background: rgba(10, 40, 24, 0.88); border: 2px solid #fff; border-radius: 8px; padding: 5px 14px; font-size: 16px;
+}
+#ticker b { font-family: "KFuture", sans-serif; font-size: 11px; color: #14301f; background: #ffe066; border-radius: 4px; padding: 2px 6px; margin-right: 6px; }
+#ticker.flash { animation: tick-in 0.25s ease-out; }
+@keyframes tick-in { from { transform: translateX(-50%) translateY(14px); opacity: 0; } to { transform: translateX(-50%) translateY(0); opacity: 1; } }
